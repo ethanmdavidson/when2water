@@ -1,2 +1,34 @@
 # when2water
-Uses NWS data to let you know when you need to water your plants
+
+Uses [NWS](https://www.weather.gov/) data to let you know when you need to water your plants.
+
+It does this by comparing [precipitation](https://en.wikipedia.org/wiki/Precipitation)
+against [evapotranspiration](https://en.wikipedia.org/wiki/Evapotranspiration). If the
+amount of precipitation received is greater than the amount of evapotranspiration, you
+don't need to water your plants! On the other hand, if precipitation is less than
+evapotranspiration, that means your plants need a little extra water to make up the deficit.
+
+## More Details
+
+Evapotranspiration is usually pretty consistent day to day. 
+Conversely, precipitation usually comes in bursts; A lot of rain comes on a stormy day, but most 
+days have no rain at all. Luckily, the soil is able to store some
+amount of water, which provides a buffer for the water required by plants.
+This means that daily precipitation and evapotranspiration don't need
+to match up exactly. However, if evapotranspiration exceeds precipitation
+for a significant amount of time, the water in the soil will be depleted, 
+and plants will begin to wither. 
+
+This app tracks the daily values for precipitation and evapotranspiration,
+and presents the user with rolling weekly sums. This provides an easy way
+to decide when watering is appropriate, and how much to water.
+
+Why weekly? No particular reason, it just felt right. I don't actually 
+know what the best interval is, and will probably test out other intervals.
+
+## APIs Used
+
+- [National Digital Forecast Database](https://digital.mdl.nws.noaa.gov/xml/) 
+  provides forecasted reference evapotranspiration (FRET) values.
+- [NWS API](https://www.weather.gov/documentation/services-web-api)
+  provides observed precipitation values.
