@@ -8,6 +8,15 @@ amount of precipitation received is greater than the amount of evapotranspiratio
 don't need to water your plants! On the other hand, if precipitation is less than
 evapotranspiration, that means your plants need a little extra water to make up the deficit.
 
+## Features & Roadmap
+
+1. TODO: Collect data from NWS
+2. TODO: API to expose collected data
+3. TODO: Minimal frontend (display rolling weekly sums)
+4. TODO: Email reminders when watering is required
+5. TODO: Advanced fronted (crop coefficients)
+6. TODO: Open registration (user sign up, email verification, etc)
+
 ## More Details
 
 Evapotranspiration is usually pretty consistent day to day. 
@@ -25,6 +34,26 @@ to decide when watering is appropriate, and how much to water.
 
 Why weekly? No particular reason, it just felt right. I don't actually 
 know what the best interval is, and will probably test out other intervals.
+
+### About Evapotranspiration
+
+Another thing to keep in mind is that the evapotranspiration data reported by NWS is a 
+forecasted reference evapotranspiration rate. "Forecasted" means it
+is not based on direct measurements, so it may lack precision.
+"Reference evapotranspiration" is the amount of transpiration and
+evaporation that will occur for a reference crop (grass) under ideal
+conditions (well watered, completely shading the ground). 
+The reference evapotranspiration can be 
+adjusted for different plants by multiplying it with the 
+[crop coefficient](https://en.wikipedia.org/wiki/Crop_coefficient).
+However, this is further complicated by the fact that plants have
+different water requirements at different stages of growth, as well
+as many other uncontrollable factors.
+
+The key takeaway here is: evapotranspiration data is a crude way to
+estimate how much water your plants need, and will not be exact. Direct 
+local measurement will always be more accurate and effective
+(e.g. does the soil feel dry, are the leaves wilting).
 
 ## APIs Used
 
