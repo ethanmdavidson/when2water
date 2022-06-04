@@ -13,10 +13,11 @@ tidy:
 	go mod tidy
 
 build:
-	go build
+	mkdir bin
+	go build -trimpath -o=./bin/ ./cmd/...
 
 run: build
-	./when2water
+	./bin/server
 
 clean:
 	go clean
