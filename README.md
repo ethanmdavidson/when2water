@@ -8,6 +8,10 @@ amount of precipitation received is greater than the amount of evapotranspiratio
 don't need to water your plants! On the other hand, if precipitation is less than
 evapotranspiration, that means your plants need a little extra water to make up the deficit.
 
+The NWS only provides this data for the continental US, so this service
+will not work for other locations. If you know of a good datasource
+that could be used for any other locations, please let me know.
+
 ## Features & Roadmap
 
 1. TODO: Collect data from NWS
