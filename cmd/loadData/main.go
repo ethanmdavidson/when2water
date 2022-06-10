@@ -21,26 +21,35 @@ func main() {
 	// load all tracked locations, in batches
 	db := database.OpenDb()
 	defer db.Close()
-	maxSeenId := 0
-	rows, err := db.NamedQuery(
-		`SELECT * FROM tracked_location where id > :maxSeenId order by id limit 10000`,
-		maxSeenId)
-	if err != nil {
-		log.Panicf("Error while selecting page after %d: %s\n", maxSeenId, err)
-	}
-
-	location := database.TrackedLocation{}
-	for rows.Next() {
-		err := rows.StructScan(location)
+	minUnseenId := 0
+	finished := false
+	for !finished {
+		var locations []database.TrackedLocation
+		err := db.Select(&locations,
+			`SELECT * FROM tracked_location where id >= $1 order by id limit 100`,
+			minUnseenId)
 		if err != nil {
-			log.Printf("Error parsing row into location: %s", err)
-			continue
+			log.Panicf("Error while selecting page after %d: %s\n", minUnseenId, err)
 		}
 
-		// query NDFD API (TODO: can batch up to 100 locations per API request)
-		ndfd.GetDatapoints(location)
+		if len(locations) == 0 {
+			log.Println("Received empty page from DB, we must be done. See ya!")
+			finished = true
+		} else {
+			log.Printf("Received page with %d entries.", len(locations))
+		}
 
-		// save to database
+		for _, location := range locations {
+			log.Printf("Loading data for %+v", location)
+			if location.Id >= minUnseenId {
+				minUnseenId = location.Id + 1
+			}
 
+			// query NDFD API (TODO: can batch up to 100 locations per API request)
+			ndfd.GetDatapoints(location)
+
+			// save to database
+
+		}
 	}
 }

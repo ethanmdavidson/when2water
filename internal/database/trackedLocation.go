@@ -18,9 +18,9 @@ create table if not exists tracked_location (
 )`
 
 type TrackedLocation struct {
-	Id        int
-	LatDegree string
-	LonDegree string
+	Id     int
+	LatDeg string `db:"lat_dd"`
+	LonDeg string `db:"lon_dd"`
 }
 
 // LocationEquals
@@ -40,7 +40,7 @@ func (t TrackedLocation) LocationEquals(lat string, lon string) bool {
 		return false
 	}
 
-	return lat == t.LatDegree && lon == t.LonDegree
+	return lat == t.LatDeg && lon == t.LonDeg
 }
 
 // NormalizeLat attempts to convert a string representing a latitude (in decimal-degrees)

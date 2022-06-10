@@ -2,8 +2,10 @@ package ndfd
 
 import (
 	"github.com/machinerychorus/when2water/internal/database"
+	"io/ioutil"
 	"log"
 	"net/http"
+	"strings"
 )
 
 const baseUrl = "https://digital.mdl.nws.noaa.gov/xml/sample_products/browser_interface/ndfdXMLclient.php"
@@ -23,8 +25,8 @@ func GetDatapoints(location database.TrackedLocation) []database.Datapoint {
 	req.Header.Set("User-Agent", "when2water/0.1 (machinerychorus@gmail.com)")
 
 	query := req.URL.Query()
-	query.Add("lat", location.LatDegree)
-	query.Add("lon", location.LonDegree)
+	query.Add("lat", location.LatDeg)
+	query.Add("lon", location.LonDeg)
 	query.Add("product", "time-series")
 	query.Add("XMLformat", "DWML")
 	query.Add("Unit", "m")
@@ -42,6 +44,19 @@ func GetDatapoints(location database.TrackedLocation) []database.Datapoint {
 	}
 
 	// parse XML
+	bodyRaw, err := ioutil.ReadAll(res.Body)
+	if err != nil {
+		log.Printf("ndfd: unable to read body: %s", err)
+	}
+	// for most problems, NDFD will respond with 200 status and an error in the body :\
+	body := string(bodyRaw)
+	if strings.HasPrefix(body, "<error>") {
+		log.Printf("ndfd: got error response: %s", body)
+	}
+	log.Println(body)
 
 	return results
 }
+
+// get lat+lon from zip code:
+// https://digital.mdl.nws.noaa.gov/xml/sample_products/browser_interface/ndfdXMLclient.php?listZipCodeList=20910+25414
