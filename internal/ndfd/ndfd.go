@@ -1,8 +1,8 @@
 package ndfd
 
 import (
-	"fmt"
 	"github.com/machinerychorus/when2water/internal/database"
+	"log"
 	"net/http"
 )
 
@@ -16,7 +16,7 @@ func GetDatapoints(location database.TrackedLocation) []database.Datapoint {
 	results := make([]database.Datapoint, 0)
 	req, err := http.NewRequest(http.MethodGet, baseUrl, nil)
 	if err != nil {
-		fmt.Printf("ndfd: unable to create request: %s\n", err)
+		log.Printf("ndfd: unable to create request: %s", err)
 		return results
 	}
 
@@ -34,11 +34,11 @@ func GetDatapoints(location database.TrackedLocation) []database.Datapoint {
 
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		fmt.Printf("ndfd: unable to get response: %s\n", err)
+		log.Printf("ndfd: unable to get response: %s", err)
 		return results
 	}
 	if res.StatusCode != 200 {
-		fmt.Printf("ndfd: got non-200 response: %s\n", res.Status)
+		log.Printf("ndfd: got non-200 response: %s", res.Status)
 	}
 
 	// parse XML

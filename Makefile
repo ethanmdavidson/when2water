@@ -2,25 +2,26 @@
 # simply meant to be a library of commands, to help me remember them;
 # and also as a shortcut for commands that are commonly used together.
 
-.PHONY: check tidy build clean prep
+.PHONY: check build run clean prep
 
 check:
-	go fmt
-	go vet
-	staticcheck
-
-tidy:
 	go mod tidy
+	go fmt ./...
+	go vet ./...
+	staticcheck ./...
 
 build:
-	mkdir bin
+	mkdir -p bin
 	go build -trimpath -o=./bin/ ./cmd/...
 
 run: build
 	./bin/server
 
 clean:
-	go clean
+	go clean -cache -r
+	rm -rf ./bin
+	# when2water.db file will not be automatically deleted.
+	# remove that file manually for a full reset.
 
 # `make prep` sets up the local environment for development.
 # It's not really meant to do everything for you, it's really
@@ -28,4 +29,5 @@ clean:
 prep:
 	# build-essential is required for cgo (which is required by sqlite)
 	sudo apt install build-essential
+	# staticcheck: grants -1 flexibility and +5 sanity
 	go install honnef.co/go/tools/cmd/staticcheck@latest

@@ -12,7 +12,7 @@ create table if not exists datapoint (
 	end text not null,
 	precip_um integer not null,
 	evap_um integer not null,
-	collected text not null,
+	collected text not null
 )`
 
 type Datapoint struct {

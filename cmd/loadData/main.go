@@ -20,12 +20,13 @@ fixed format).
 func main() {
 	// load all tracked locations, in batches
 	db := database.OpenDb()
+	defer db.Close()
 	maxSeenId := 0
 	rows, err := db.NamedQuery(
 		`SELECT * FROM tracked_location where id > :maxSeenId order by id limit 10000`,
 		maxSeenId)
 	if err != nil {
-		log.Fatalf("Error while selecting page after %d: %s\n", maxSeenId, err)
+		log.Panicf("Error while selecting page after %d: %s\n", maxSeenId, err)
 	}
 
 	location := database.TrackedLocation{}
