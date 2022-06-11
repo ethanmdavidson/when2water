@@ -4,6 +4,7 @@ import (
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/ndfd"
 	"log"
+	"time"
 )
 
 /** This command will query data from various APIs, and save it into the database.
@@ -46,10 +47,18 @@ func main() {
 			}
 
 			// query NDFD API (TODO: can batch up to 100 locations per API request)
-			ndfd.GetDatapoints(location)
+			yesterday := time.Now().Add(-24 * time.Hour)
+			start := time.Date(yesterday.Year(), yesterday.Month(), yesterday.Day(),
+				0, 0, 0, 0, time.UTC)
+			end := time.Date(yesterday.Year(), yesterday.Month(), yesterday.Day(),
+				24, 0, 0, 0, time.UTC)
+			datapoints := ndfd.GetDatapoints(location, start, end)
+
+			println(datapoints)
 
 			// save to database
-
+			// if datapoint with matching period already exists, keep the one
+			// with more recent collection time
 		}
 	}
 }

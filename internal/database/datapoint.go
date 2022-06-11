@@ -7,7 +7,7 @@ package database
 const datapointSchema = `
 create table if not exists datapoint (
 	id integer not null primary key,
-	zone_id integer not null references tracked_location(id),
+	location_id integer not null references tracked_location(id),
 	start text not null,
 	end text not null,
 	precip_um integer not null,
@@ -17,7 +17,7 @@ create table if not exists datapoint (
 
 type Datapoint struct {
 	Id           int
-	ZoneId       int    `db:"zone_id"`
+	LocationId   int    `db:"location_id"`
 	Start        string //ISO-8601 beginning of forecasted/observed period
 	End          string //ISO-8601 end of forecasted/observed period
 	PrecipMicron int    `db:"precip_um"`
