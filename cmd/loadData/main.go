@@ -1,11 +1,12 @@
 package main
 
 import (
+	"flag"
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
+	"github.com/machinerychorus/when2water/internal/logging"
 	"github.com/machinerychorus/when2water/internal/ndfd"
-	stdlog "log"
-	"os"
+	"github.com/rs/zerolog"
 	"time"
 )
 
@@ -20,11 +21,23 @@ next best place to get it is from the climate reports, which don't seem to have 
 fixed format).
 */
 
-var log = stdlog.New(os.Stdout, "load: ", common.LogFlags)
-
 func main() {
+	debug := flag.Bool("debug", false, "sets log level to debug")
+	pretty := flag.Bool("pretty", false, "enables pretty logging")
+	flag.Parse()
+
+	zerolog.SetGlobalLevel(zerolog.InfoLevel)
+	if *debug {
+		zerolog.SetGlobalLevel(zerolog.DebugLevel)
+	}
+
+	baseLogger := logging.NewBaseLogger(*pretty)
+	log := baseLogger.SubLogger("server")
+
+	log.Info().Msgf("Starting when2water loadData, version %s", common.VersionString)
+
 	// load all tracked locations, in batches
-	db := database.OpenDb()
+	db := database.NewHelper(baseLogger).OpenDb()
 	defer db.Close()
 	minUnseenId := 0
 	finished := false
@@ -34,18 +47,19 @@ func main() {
 			`SELECT * FROM tracked_location where id >= $1 order by id limit 100`,
 			minUnseenId)
 		if err != nil {
-			log.Panicf("Error while selecting page after %d: %s\n", minUnseenId, err)
+			log.Panic().Stack().Err(err).Msgf("Error while selecting page after %d", minUnseenId)
 		}
 
 		if len(locations) == 0 {
-			log.Println("Received empty page from DB, we must be done. See ya!")
+			log.Info().Msg("Received empty page from DB, we must be done. See ya!")
 			finished = true
 		} else {
-			log.Printf("Received page with %d entries.", len(locations))
+			log.Info().Msgf("Received page with %d entries", len(locations))
 		}
 
 		for _, location := range locations {
-			log.Printf("Loading data for %+v", location)
+			var log = log.With().Int("locationId", location.Id).Logger()
+			log.Debug().Msgf("Loading data for %+v", location)
 			if location.Id >= minUnseenId {
 				minUnseenId = location.Id + 1
 			}
@@ -64,21 +78,21 @@ func main() {
 				where location_id=$1 and start=$2 and end=$3 limit 1`,
 				location.Id, start.Format(time.RFC3339), end.Format(time.RFC3339))
 			if err != nil {
-				log.Printf("Unable to check if already collected: %s", err)
+				log.Info().Msgf("Didn't find a previously collected datapoint: %s", err)
 			} else if alreadyCollected != "" {
 				collected, err := time.Parse(time.RFC3339, alreadyCollected)
 				if err != nil {
-					log.Printf("Unable to parse collected date: %s", err)
+					log.Error().Err(err).Msg("Unable to parse collected date")
 				} else {
 					if time.Since(collected).Hours() < 3 {
-						log.Printf("Datapoint was already collected at %v, skipping query", collected)
+						log.Info().Msgf("Datapoint was already collected at %v, skipping query", collected)
 						continue
 					}
 				}
 			}
 
-			datapoints := ndfd.GetDatapoints(location, start, end)
-			log.Printf("Collected %d datapoints for location %d", len(datapoints), location.Id)
+			datapoints := ndfd.NewNDFDApi(baseLogger).GetDatapoints(location, start, end)
+			log.Info().Msgf("Collected %d datapoints for location %d", len(datapoints), location.Id)
 
 			// save to database (if datapoint with matching period already
 			// exists, keep the one with more recent collection time)
@@ -88,20 +102,20 @@ func main() {
 				values (:location_id, :start, :end, :precip_um, :evap_um, :collected)
 				ON CONFLICT (location_id, start, end) DO UPDATE
 				SET precip_um=:precip_um, evap_um=:evap_um, collected=:collected
-				WHERE collected < :collected
+				WHERE collected < :collected or collected is null
 				`, datapoints)
 			if err != nil {
-				log.Printf("Unable to insert datapoints: %s", err)
+				log.Error().Err(err).Msg("Unable to insert datapoints")
 			}
 			rowsAffected, err := result.RowsAffected()
 			if err != nil {
-				log.Printf("Unable to determine number of rows affected: %s", err)
+				log.Error().Err(err).Msg("Unable to determine number of rows affected")
 			} else if rowsAffected != int64(len(datapoints)) {
-				log.Printf("Affected %d rows, expected %d", rowsAffected, len(datapoints))
+				log.Warn().Msgf("Affected %d rows, expected %d", rowsAffected, len(datapoints))
 			}
 			err = tx.Commit()
 			if err != nil {
-				log.Printf("Unable to commit transaction: %s", err)
+				log.Error().Err(err).Msg("Unable to commit transaction")
 			}
 		}
 	}

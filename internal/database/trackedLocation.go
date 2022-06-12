@@ -2,7 +2,7 @@ package database
 
 import (
 	"fmt"
-	"log"
+	"github.com/pkg/errors"
 	"strconv"
 	"strings"
 )
@@ -30,19 +30,17 @@ type TrackedLocation struct {
 same location, to the extent that we care about (i.e.
 two decimal places)
 */
-func (t TrackedLocation) LocationEquals(lat string, lon string) bool {
-	lat, err := NormalizeLat(lat)
+func (t TrackedLocation) LocationEquals(lat string, lon string) (bool, error) {
+	latNormal, err := NormalizeLat(lat)
 	if err != nil {
-		log.Printf("Latitude value '%s' is not formatted correctly", lat)
-		return false
+		return false, errors.Wrap(err, fmt.Sprintf("Latitude value '%s' is not formatted correctly", lat))
 	}
-	lon, err = NormalizeLon(lon)
+	lonNormal, err := NormalizeLon(lon)
 	if err != nil {
-		log.Printf("Longitude value '%s' is not formatted correctly", lon)
-		return false
+		return false, errors.Wrap(err, fmt.Sprintf("Longitude value '%s' is not formatted correctly", lon))
 	}
 
-	return lat == t.LatDeg && lon == t.LonDeg
+	return latNormal == t.LatDeg && lonNormal == t.LonDeg, nil
 }
 
 // NormalizeLat attempts to convert a string representing a latitude (in decimal-degrees)
