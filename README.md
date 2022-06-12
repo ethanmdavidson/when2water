@@ -11,6 +11,7 @@ evapotranspiration, that means your plants need a little extra water to make up 
 The NWS only provides this data for the continental US, so this service
 will not work for other locations. If you know of a good datasource
 that could be used for any other locations, please let me know.
+Maybe https://api.met.no/doc/locationforecast/datamodel could be used?
 
 ## Features & Roadmap
 

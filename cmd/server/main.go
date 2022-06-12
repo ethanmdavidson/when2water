@@ -1,11 +1,14 @@
 package main
 
 import (
+	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
 	_ "github.com/mattn/go-sqlite3"
-	"log"
-	"runtime/debug"
+	stdlog "log"
+	"os"
 )
+
+var log = stdlog.New(os.Stdout, "serv: ", common.LogFlags)
 
 func main() {
 	db := database.OpenDb()
@@ -20,20 +23,6 @@ func main() {
 
 	log.Println("Hello water!")
 
-	info, _ := debug.ReadBuildInfo()
-	versionString := getValueOf(info.Settings, "vcs.revision")
-	if getValueOf(info.Settings, "vcs.modified") == "true" {
-		versionString = versionString + "-dirty"
-	}
-	log.Printf("When2Water: %s", versionString)
-	log.Printf("Go: %s", info.GoVersion)
-}
-
-func getValueOf(settings []debug.BuildSetting, key string) string {
-	for _, v := range settings {
-		if v.Key == key {
-			return v.Value
-		}
-	}
-	return ""
+	log.Printf("When2Water: %s", common.VersionString)
+	log.Printf("Go: %s", common.BuildInfo.GoVersion)
 }

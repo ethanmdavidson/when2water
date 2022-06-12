@@ -2,9 +2,12 @@ package ndfd
 
 import (
 	"encoding/xml"
+	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
-	"log"
+	"io/ioutil"
+	stdlog "log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +15,7 @@ import (
 
 const baseUrl = "https://digital.mdl.nws.noaa.gov/xml/sample_products/browser_interface/ndfdXMLclient.php"
 
-//lat=43.1491&lon=-77.5722&product=time-series&XMLformat=DWML&Unit=e&evp24=evp24&qpf=qpf
+var log = stdlog.New(os.Stdout, "ndfd: ", common.LogFlags)
 
 // GetDatapoints gets the currently forecasted/observed datapoints for
 // the given location and period.
@@ -22,7 +25,7 @@ func GetDatapoints(location database.TrackedLocation, periodStart time.Time, per
 	var results []database.Datapoint
 	req, err := http.NewRequest(http.MethodGet, baseUrl, nil)
 	if err != nil {
-		log.Printf("ndfd: unable to create request: %s", err)
+		log.Printf("unable to create request: %s", err)
 		return results
 	}
 
@@ -40,28 +43,28 @@ func GetDatapoints(location database.TrackedLocation, periodStart time.Time, per
 	query.Add("end", periodEnd.Format(time.RFC3339))
 	req.URL.RawQuery = query.Encode()
 
-	/*
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			log.Printf("ndfd: unable to get response: %s", err)
-			return results
-		}
-		if res.StatusCode != 200 {
-			log.Printf("ndfd: got non-200 response: %s", res.Status)
-		}
+	log.Println("Querying NDFD API")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		log.Printf("unable to get response: %s", err)
+		return results
+	}
+	if res.StatusCode != 200 {
+		log.Printf("got non-200 response: %s", res.Status)
+	}
 
-		bodyRaw, err := ioutil.ReadAll(res.Body)
-	*/ //using fake data for now, to reduce hits on api (should really just set up proper tests)
-	bodyRaw, err := []byte(exampleResponse), nil
+	bodyRaw, err := ioutil.ReadAll(res.Body)
+	//if running this function a lot, use fake data instead of doing http request, to reduce hits on api (should really just set up proper tests)
+	//bodyRaw, err := []byte(exampleResponse), nil
 
 	if err != nil {
-		log.Printf("ndfd: unable to read body: %s", err)
+		log.Printf("unable to read body: %s", err)
 	}
 	// for most problems, NDFD will respond with 200 status and an error in the body :\
 	bodyStart := string(bodyRaw[:1024])
 
 	if strings.HasPrefix(bodyStart, "<error>") {
-		log.Printf("ndfd: got error response: %s", bodyStart)
+		log.Printf("got error response: %s", bodyStart)
 		return results
 	}
 
@@ -69,7 +72,7 @@ func GetDatapoints(location database.TrackedLocation, periodStart time.Time, per
 	var parsedResponse = Dwml{}
 	err = xml.Unmarshal(bodyRaw, &parsedResponse)
 	if err != nil {
-		log.Printf("ndfd: unable to parse body: %s", err)
+		log.Printf("unable to parse body: %s", err)
 	} else {
 		//sum the values and create a new datapoint
 		precipData := parsedResponse.Data.Parameters.Precipitation
@@ -104,7 +107,7 @@ func sumValuesToMicron(values []string, units string) int {
 	for _, v := range values {
 		actual, err := strconv.ParseFloat(v, 64)
 		if err != nil {
-			log.Printf("ndfd: unable to parse value '%s': %s", v, err)
+			log.Printf("unable to parse value '%s': %s", v, err)
 		} else {
 			switch units {
 			case "meters":
@@ -118,7 +121,7 @@ func sumValuesToMicron(values []string, units string) int {
 			case "inches":
 				result += int(actual * 25400)
 			default:
-				log.Panicf("ndfd: encountered unknown units: '%s'", units)
+				log.Panicf("encountered unknown units: '%s'", units)
 			}
 		}
 	}

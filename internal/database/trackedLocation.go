@@ -14,7 +14,9 @@ const trackedLocationSchema = `
 create table if not exists tracked_location (
 	id integer not null primary key,
 	lat_dd text not null,
-	lon_dd text not null
+	lon_dd text not null,
+
+	UNIQUE(lat_dd, lon_dd)
 )`
 
 type TrackedLocation struct {
