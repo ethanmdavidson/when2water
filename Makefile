@@ -15,7 +15,7 @@ build:
 	go build -trimpath -o=./bin/ ./cmd/...
 
 run: build
-	./bin/loadData
+	./bin/loadData -debug -pretty
 
 clean:
 	go clean -cache -r
