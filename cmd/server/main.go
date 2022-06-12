@@ -6,7 +6,6 @@ import (
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/logging"
 	_ "github.com/mattn/go-sqlite3"
-	"github.com/rs/zerolog"
 )
 
 func main() {
@@ -14,10 +13,7 @@ func main() {
 	pretty := flag.Bool("pretty", false, "enables pretty logging")
 	flag.Parse()
 
-	zerolog.SetGlobalLevel(zerolog.InfoLevel)
-	if *debug {
-		zerolog.SetGlobalLevel(zerolog.DebugLevel)
-	}
+	logging.SetGlobalOptions(*debug)
 
 	baseLogger := logging.NewBaseLogger(*pretty)
 	log := baseLogger.SubLogger("server")
