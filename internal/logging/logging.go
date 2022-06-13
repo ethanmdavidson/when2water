@@ -39,4 +39,7 @@ func SetGlobalOptions(debug bool) {
 		zerolog.SetGlobalLevel(zerolog.InfoLevel)
 	}
 	zerolog.TimestampFunc = func() time.Time { return time.Now().UTC() }
+	zerolog.MessageFieldName = "msg"
+	zerolog.LevelFieldName = "lvl"
+	zerolog.TimestampFieldName = "t"
 }

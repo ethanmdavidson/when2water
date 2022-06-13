@@ -7,18 +7,24 @@ import (
 	"github.com/rs/zerolog"
 )
 
-type Helper struct {
-	log zerolog.Logger
+const DefaultConnection = "file:when2water.db"
+
+type Database struct {
+	log        zerolog.Logger
+	connection string
 }
 
-func NewHelper(baseLogger logging.BaseLogger) Helper {
-	return Helper{log: baseLogger.SubLogger("db")}
+func NewDatabase(connection string, baseLogger logging.BaseLogger) Database {
+	return Database{
+		log:        baseLogger.SubLogger("db"),
+		connection: connection,
+	}
 }
 
 // OpenDb opens a DB connection and creates schema */
-func (d Helper) OpenDb() *sqlx.DB {
+func (d Database) OpenDb() *sqlx.DB {
 	d.log.Debug().Msg("Opening connection")
-	db := sqlx.MustConnect("sqlite3", "file:when2water.db")
+	db := sqlx.MustConnect("sqlite3", d.connection)
 
 	d.log.Debug().Msg("Running migrations")
 	db.MustExec(trackedLocationSchema)

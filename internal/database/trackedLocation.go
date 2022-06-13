@@ -3,6 +3,7 @@ package database
 import (
 	"fmt"
 	"github.com/pkg/errors"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -49,12 +50,18 @@ func (t TrackedLocation) LocationEquals(lat string, lon string) (bool, error) {
 func NormalizeLat(lat string) (string, error) {
 	lat = strings.TrimSpace(lat)
 	actual, err := strconv.ParseFloat(lat, 64)
+	if err != nil {
+		return "", err
+	}
+	if math.IsNaN(actual) {
+		return "", errors.New("NaN is not an acceptable latitude")
+	}
 	if actual > 90 {
 		actual = 90
 	} else if actual < -90 {
 		actual = -90
 	}
-	return fmt.Sprintf("%.2f", actual), err
+	return fmt.Sprintf("%.2f", actual), nil
 }
 
 // NormalizeLon attempts to convert a string representing a longitude (in decimal-degrees)
@@ -63,12 +70,18 @@ func NormalizeLat(lat string) (string, error) {
 func NormalizeLon(lon string) (string, error) {
 	lon = strings.TrimSpace(lon)
 	actual, err := strconv.ParseFloat(lon, 64)
+	if err != nil {
+		return "", err
+	}
+	if math.IsNaN(actual) {
+		return "", errors.New("NaN is not an acceptable longitude")
+	}
 	if actual > 180 {
 		actual = 180
 	} else if actual < -180 {
 		actual = -180
 	}
-	return fmt.Sprintf("%.2f", actual), err
+	return fmt.Sprintf("%.2f", actual), nil
 }
 
 /* Ended up not going the regex approach, but leaving them here because they might come in handy later

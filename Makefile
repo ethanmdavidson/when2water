@@ -9,6 +9,7 @@ check:
 	go fmt ./...
 	go vet ./...
 	staticcheck ./...
+	go test ./...
 
 build:
 	mkdir -p bin
@@ -27,7 +28,9 @@ clean:
 # It's not really meant to do everything for you, it's really
 # just a list of dependencies
 prep:
-	# build-essential is required for cgo (which is required by sqlite)
-	sudo apt install build-essential
-	# staticcheck: grants -1 flexibility and +5 sanity
-	go install honnef.co/go/tools/cmd/staticcheck@latest
+	sudo apt update
+	## Required for compilation
+	sudo apt install build-essential # build-essential is required for cgo (which is required by sqlite)
+	## Useful for other operations
+	go install honnef.co/go/tools/cmd/staticcheck@latest # staticcheck: grants -1 flexibility and +5 sanity
+	sudo apt install sqlite3 # sqlite cli, for manually looking at the db

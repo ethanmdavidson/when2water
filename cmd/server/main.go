@@ -20,7 +20,7 @@ func main() {
 
 	log.Info().Msgf("Starting when2water server, version %s", common.VersionString)
 
-	db := database.NewHelper(baseLogger).OpenDb()
+	db := database.NewDatabase(database.DefaultConnection, baseLogger).OpenDb()
 	defer db.Close()
 
 	var count int

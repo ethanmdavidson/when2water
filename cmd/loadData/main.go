@@ -28,12 +28,12 @@ func main() {
 	logging.SetGlobalOptions(*debug)
 
 	baseLogger := logging.NewBaseLogger(*pretty)
-	log := baseLogger.SubLogger("server")
+	log := baseLogger.SubLogger("load")
 
 	log.Info().Msgf("Starting when2water loadData, version %s", common.VersionString)
 
 	// load all tracked locations, in batches
-	db := database.NewHelper(baseLogger).OpenDb()
+	db := database.NewDatabase(database.DefaultConnection, baseLogger).OpenDb()
 	defer db.Close()
 	minUnseenId := 0
 	finished := false
