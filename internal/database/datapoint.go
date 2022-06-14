@@ -20,9 +20,9 @@ create table if not exists datapoint (
 type Datapoint struct {
 	Id           int
 	LocationId   int    `db:"location_id"`
-	Start        string //ISO-8601 beginning of forecasted/observed period
-	End          string //ISO-8601 end of forecasted/observed period
+	Start        string `db:"start"` //ISO-8601 beginning of forecasted/observed period
+	End          string `db:"end"`   //ISO-8601 end of forecasted/observed period
 	PrecipMicron int    `db:"precip_um"`
 	EvapMicron   int    `db:"evap_um"`
-	Collected    string //ISO-8601 datetime when this data was collected
+	Collected    string `db:"collected"` //ISO-8601 datetime when this data was collected
 }

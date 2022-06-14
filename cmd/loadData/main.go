@@ -2,10 +2,12 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/logging"
 	"github.com/machinerychorus/when2water/internal/ndfd"
+	"strings"
 	"time"
 )
 
@@ -32,6 +34,15 @@ func main() {
 
 	log.Info().Msgf("Starting when2water loadData, version %s", common.VersionString)
 
+	// query NDFD API for tomorrow's data
+	tomorrow := time.Now().Add(24 * time.Hour)
+	start := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(),
+		0, 0, 0, 0, time.UTC)
+	end := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(),
+		24, 0, 0, 0, time.UTC)
+
+	log.Info().Msgf("Loading data for period from %v to %v", start, end)
+
 	// load all tracked locations, in batches
 	db := database.NewDatabase(database.DefaultConnection, baseLogger).OpenDb()
 	defer db.Close()
@@ -39,9 +50,17 @@ func main() {
 	finished := false
 	for !finished {
 		var locations []database.TrackedLocation
+		// select the next batch of 100 locations which haven't had the data for this period collected yet,
+		//  or the data for this period was collected more than 3 hours ago
 		err := db.Select(&locations,
-			`SELECT * FROM tracked_location where id >= $1 order by id limit 100`,
-			minUnseenId)
+			`SELECT t.id, t.lat_dd, t.lon_dd FROM tracked_location t
+                    LEFT JOIN datapoint d on
+                        t.id = d.location_id
+                        and d.start = '$2'
+                         and d.end = '$3'
+                    WHERE t.id >= $1 and (d.id is null or datetime(d.collected) < datetime('now', '-3 hours') )
+					 order by t.id limit 100`,
+			minUnseenId, start.Format(time.RFC3339), end.Format(time.RFC3339))
 		if err != nil {
 			log.Panic().Stack().Err(err).Msgf("Error while selecting page after %d", minUnseenId)
 		}
@@ -49,60 +68,35 @@ func main() {
 		if len(locations) == 0 {
 			log.Info().Msg("Received empty page from DB, we must be done. See ya!")
 			finished = true
-		} else {
-			log.Info().Msgf("Received page with %d entries", len(locations))
+			continue
 		}
 
-		for _, location := range locations {
-			var log = log.With().Int("locationId", location.Id).Logger()
-			log.Debug().Msgf("Loading data for %+v", location)
-			if location.Id >= minUnseenId {
-				minUnseenId = location.Id + 1
-			}
+		// because of `order by` in sql query, I'm assuming slice will also be ordered properly
+		minId, maxId := locations[0].Id, locations[len(locations)-1].Id
+		minUnseenId = maxId + 1
+		log.Info().Msgf("Received page with %d entries, id range from %d to %d", len(locations), minId, maxId)
 
-			// query NDFD API for tomorrow's data
-			// TODO: can batch up to 100 locations per API request
-			tomorrow := time.Now().Add(24 * time.Hour)
-			start := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(),
-				0, 0, 0, 0, time.UTC)
-			end := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(),
-				24, 0, 0, 0, time.UTC)
+		datapoints := ndfd.NewNDFDApi(baseLogger).GetDatapointsMultipleLocations(locations, start, end)
+		log.Info().Msgf("Collected %d datapoints", len(datapoints))
 
-			// check in db to make sure we haven't already collected this data
-			var alreadyCollected = ""
-			err = db.Get(&alreadyCollected, `SELECT collected from datapoint
-				where location_id=$1 and start=$2 and end=$3 limit 1`,
-				location.Id, start.Format(time.RFC3339), end.Format(time.RFC3339))
-			if err != nil {
-				log.Info().Msgf("Didn't find a previously collected datapoint: %s", err)
-			} else if alreadyCollected != "" {
-				collected, err := time.Parse(time.RFC3339, alreadyCollected)
-				if err != nil {
-					log.Error().Err(err).Msg("Unable to parse collected date")
-				} else {
-					if time.Since(collected).Hours() < 3 {
-						log.Info().Msgf("Datapoint was already collected at %v, skipping query", collected)
-						continue
-					}
-				}
-			}
-
-			datapoints := ndfd.NewNDFDApi(baseLogger).GetDatapoints(location, start, end)
-			log.Info().Msgf("Collected %d datapoints for location %d", len(datapoints), location.Id)
-
+		if len(datapoints) <= 0 {
+			log.Error().Msgf("API didn't return any datapoints!")
+		} else {
 			// save to database (if datapoint with matching period already
 			// exists, keep the one with more recent collection time)
 			tx := db.MustBegin()
-			result, err := tx.NamedExec(`INSERT INTO datapoint
+			insertStmt := `INSERT INTO datapoint
 				(location_id, start, end, precip_um, evap_um, collected)
-				values (:location_id, :start, :end, :precip_um, :evap_um, :collected)
-				ON CONFLICT (location_id, start, end) DO UPDATE
-				SET precip_um=:precip_um, evap_um=:evap_um, collected=:collected
-				WHERE collected < :collected or collected is null
-				`, datapoints)
-			if err != nil {
-				log.Error().Err(err).Msg("Unable to insert datapoints")
+				values `
+			conflictClause := `ON CONFLICT (location_id, start, end) DO UPDATE
+				SET precip_um=excluded.precip_um, evap_um=excluded.evap_um, collected=excluded.collected
+				WHERE collected is null or collected < excluded.collected`
+			values := make([]string, len(datapoints))
+			for i, d := range datapoints {
+				values[i] = fmt.Sprintf("(%d, '%s', '%s', %d, %d, '%s')",
+					d.LocationId, d.Start, d.End, d.PrecipMicron, d.EvapMicron, d.Collected)
 			}
+			result := tx.MustExec(insertStmt + strings.Join(values, ",") + conflictClause)
 			rowsAffected, err := result.RowsAffected()
 			if err != nil {
 				log.Error().Err(err).Msg("Unable to determine number of rows affected")

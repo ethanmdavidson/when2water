@@ -24,11 +24,12 @@ func NewNDFDApi(baseLogger logging.BaseLogger) Api {
 	return Api{log: baseLogger.SubLogger("ndfd")}
 }
 
-// GetDatapoints gets the currently forecasted/observed datapoints for
+// GetDatapointsSingleLocation gets the currently forecasted/observed datapoints for
 // the given location and period.
 // It currently aggregates all the forecasted values into one datapoint that
 // spans the entire requested period, but this may change in the future.
-func (ndfd Api) GetDatapoints(location database.TrackedLocation, periodStart time.Time, periodEnd time.Time) []database.Datapoint {
+func (ndfd Api) GetDatapointsSingleLocation(
+	location database.TrackedLocation, periodStart time.Time, periodEnd time.Time) []database.Datapoint {
 	var log = ndfd.log.With().
 		Int("locationId", location.Id).
 		Time("start", periodStart).
@@ -74,7 +75,11 @@ func (ndfd Api) GetDatapoints(location database.TrackedLocation, periodStart tim
 		log.Error().Err(err).Msg("unable to read body")
 	}
 	// for most problems, NDFD will respond with 200 status and an error in the body :\
-	bodyStart := string(bodyRaw[:1024])
+	prefixDataLen := 1024
+	if len(bodyRaw) <= prefixDataLen {
+		prefixDataLen = len(bodyRaw) - 1
+	}
+	bodyStart := string(bodyRaw[:prefixDataLen])
 	log.Debug().Str("bodyStart", bodyStart)
 
 	if strings.HasPrefix(bodyStart, "<error>") {
@@ -89,12 +94,12 @@ func (ndfd Api) GetDatapoints(location database.TrackedLocation, periodStart tim
 		log.Error().Err(err).Msg("Unable to parse body")
 	} else {
 		//sum the values and create a new datapoint
-		precipData := parsedResponse.Data.Parameters.Precipitation
+		precipData := parsedResponse.Data.Parameters[0].Precipitation
 		precip, err := sumValuesToMicron(precipData.Values, precipData.Units)
 		if err != nil {
 			log.Panic().Err(err).Msg("Unable to sum precipitation values")
 		}
-		evapData := parsedResponse.Data.Parameters.Evapotranspiration
+		evapData := parsedResponse.Data.Parameters[0].Evapotranspiration
 		evap, err := sumValuesToMicron(evapData.Values, evapData.Units)
 		if err != nil {
 			log.Panic().Err(err).Msg("Unable to sum evapotranspiration values")
@@ -110,6 +115,135 @@ func (ndfd Api) GetDatapoints(location database.TrackedLocation, periodStart tim
 			EvapMicron:   evap,
 			Collected:    parsedResponse.Head.Product.CreationDate,
 		})
+	}
+
+	return results
+}
+
+func (ndfd Api) GetDatapointsMultipleLocations(
+	locations []database.TrackedLocation, periodStart time.Time, periodEnd time.Time) []database.Datapoint {
+
+	var results []database.Datapoint
+	if len(locations) <= 0 {
+		return results
+	}
+
+	listLatLon := make([]string, len(locations))
+	maxId, minId := locations[0].Id, locations[0].Id
+	for i, location := range locations {
+		listLatLon[i] = location.LatDeg + "," + location.LonDeg
+		if location.Id > maxId {
+			maxId = location.Id
+		} else if location.Id < minId {
+			minId = location.Id
+		}
+	}
+	var log = ndfd.log.With().
+		Int("minLocationId", minId).
+		Int("maxLocationId", maxId).
+		Time("start", periodStart).
+		Time("end", periodEnd).
+		Logger()
+
+	req, err := http.NewRequest(http.MethodGet, baseUrl, nil)
+	if err != nil {
+		log.Error().Err(err).Msg("Unable to create request")
+		return results
+	}
+
+	req.Header.Set("User-Agent", "when2water/0.1 (machinerychorus@gmail.com)")
+
+	query := req.URL.Query()
+	query.Add("product", "time-series")
+	query.Add("XMLformat", "DWML")
+	query.Add("Unit", "m")
+	query.Add("evp24", "evp24")
+	query.Add("qpf", "qpf")
+	query.Add("listLatLon", strings.Join(listLatLon, " "))
+	query.Add("begin", periodStart.Format(time.RFC3339))
+	query.Add("end", periodEnd.Format(time.RFC3339))
+	req.URL.RawQuery = query.Encode()
+
+	log.Debug().Str("url", req.URL.String()).Msg("Querying NDFD API")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		log.Error().Err(err).Msg("Unable to get response")
+		return results
+	}
+	if res.StatusCode != 200 {
+		log.Error().Msgf("Got non-200 response: %s", res.Status)
+		return results
+	}
+
+	bodyRaw, err := ioutil.ReadAll(res.Body)
+
+	if err != nil {
+		log.Error().Err(err).Msg("unable to read body")
+	}
+	// for most problems, NDFD will respond with 200 status and an error in the body :\
+	prefixDataLen := 1024
+	if len(bodyRaw) <= prefixDataLen {
+		prefixDataLen = len(bodyRaw) - 1
+	}
+	bodyStart := string(bodyRaw[:prefixDataLen])
+	log.Debug().Str("bodyStart", bodyStart)
+
+	if strings.HasPrefix(bodyStart, "<error>") {
+		log.Error().Msgf("Got error response: %s", bodyStart)
+		return results
+	}
+
+	// parse XML
+	var parsedResponse = Dwml{}
+	err = xml.Unmarshal(bodyRaw, &parsedResponse)
+	if err != nil {
+		log.Error().Err(err).Msg("Unable to parse body")
+	} else {
+		for _, location := range locations {
+			//sum the values and create a new datapoint
+			locationKey := ""
+			for _, l := range parsedResponse.Data.Locations {
+				if location.LocationEquals(l.Point.Latitude, l.Point.Longitude) {
+					locationKey = l.LocationKey
+					break
+				}
+			}
+			if locationKey == "" {
+				log.Panic().Msgf("Unable to find location key for %v", location)
+			}
+
+			var params *Parameters
+			for _, p := range parsedResponse.Data.Parameters {
+				if p.ApplicableLocation == locationKey {
+					params = &p
+					break
+				}
+			}
+			if params == nil {
+				log.Panic().Msgf("Unable to find parameters for location key %s", locationKey)
+			}
+			precip, err := sumValuesToMicron(params.Precipitation.Values, params.Precipitation.Units)
+			if err != nil {
+				log.Panic().Err(err).Msg("Unable to sum precipitation values")
+			}
+			evap, err := sumValuesToMicron(params.Evapotranspiration.Values, params.Evapotranspiration.Units)
+			if err != nil {
+				log.Panic().Err(err).Msg("Unable to sum evapotranspiration values")
+			}
+			// we aren't currently using/checking the returned start-valid-time
+			// and end-valid-time values, we're just trusting that the api
+			// will give us the range we expected.
+			res := database.Datapoint{
+				LocationId:   location.Id,
+				Start:        periodStart.Format(time.RFC3339),
+				End:          periodEnd.Format(time.RFC3339),
+				PrecipMicron: precip,
+				EvapMicron:   evap,
+				Collected:    parsedResponse.Head.Product.CreationDate,
+			}
+			log.Debug().Msgf("Collected datapoint %v", res)
+			results = append(results, res)
+		}
 	}
 
 	return results
@@ -158,10 +292,10 @@ type Dwml struct {
 }
 
 type Data struct {
-	XMLName    xml.Name     `xml:"data"`
-	Location   Location     `xml:"location"` // what is this, real estate?
-	TimeLayout []TimeLayout `xml:"time-layout"`
-	Parameters Parameters   `xml:"parameters"`
+	XMLName     xml.Name     `xml:"data"`
+	Locations   []Location   `xml:"location"`
+	TimeLayouts []TimeLayout `xml:"time-layout"`
+	Parameters  []Parameters `xml:"parameters"`
 }
 
 type Location struct {

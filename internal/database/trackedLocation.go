@@ -31,17 +31,17 @@ type TrackedLocation struct {
 same location, to the extent that we care about (i.e.
 two decimal places)
 */
-func (t TrackedLocation) LocationEquals(lat string, lon string) (bool, error) {
+func (t TrackedLocation) LocationEquals(lat string, lon string) bool {
 	latNormal, err := NormalizeLat(lat)
 	if err != nil {
-		return false, errors.Wrap(err, fmt.Sprintf("Latitude value '%s' is not formatted correctly", lat))
+		return false
 	}
 	lonNormal, err := NormalizeLon(lon)
 	if err != nil {
-		return false, errors.Wrap(err, fmt.Sprintf("Longitude value '%s' is not formatted correctly", lon))
+		return false
 	}
 
-	return latNormal == t.LatDeg && lonNormal == t.LonDeg, nil
+	return latNormal == t.LatDeg && lonNormal == t.LonDeg
 }
 
 // NormalizeLat attempts to convert a string representing a latitude (in decimal-degrees)
