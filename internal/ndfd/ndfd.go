@@ -222,10 +222,12 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 			if params == nil {
 				log.Panic().Msgf("Unable to find parameters for location key %s", locationKey)
 			}
+			//lint:ignore SA5011 params can't be nil because of log.Panic() above
 			precip, err := sumValuesToMicron(params.Precipitation.Values, params.Precipitation.Units)
 			if err != nil {
 				log.Panic().Err(err).Msg("Unable to sum precipitation values")
 			}
+			//lint:ignore SA5011 params can't be nil because of log.Panic() above
 			evap, err := sumValuesToMicron(params.Evapotranspiration.Values, params.Evapotranspiration.Units)
 			if err != nil {
 				log.Panic().Err(err).Msg("Unable to sum evapotranspiration values")

@@ -15,7 +15,7 @@ import (
 Currently, we're only using the NDFD API, since it provides all the data we need
 in one location.
 
-I would also like to incorporate observational data as well, but
+I would also like to incorporate observational data, but
 that seems more complicated, so I'm skipping it for now (NWS API has a bug in
 observed precipitation https://github.com/weather-gov/api/discussions/494 and the
 next best place to get it is from the climate reports, which don't seem to have a
@@ -43,6 +43,8 @@ func main() {
 
 	log.Info().Msgf("Loading data for period from %v to %v", start, end)
 
+	log.Info().Msgf("debug: %s, %s", start.Format(time.RFC3339), end.Format(time.RFC3339))
+
 	// load all tracked locations, in batches
 	db := database.NewDatabase(database.DefaultConnection, baseLogger).OpenDb()
 	defer db.Close()
@@ -56,11 +58,11 @@ func main() {
 			`SELECT t.id, t.lat_dd, t.lon_dd FROM tracked_location t
                     LEFT JOIN datapoint d on
                         t.id = d.location_id
-                        and d.start = '$2'
-                         and d.end = '$3'
-                    WHERE t.id >= $1 and (d.id is null or datetime(d.collected) < datetime('now', '-3 hours') )
+                        and d.start = '$1'
+                         and d.end = '$2'
+                    WHERE t.id >= $3 and (d.id is null or datetime(d.collected) < datetime('now', '-3 hours') )
 					 order by t.id limit 100`,
-			minUnseenId, start.Format(time.RFC3339), end.Format(time.RFC3339))
+			start.Format(time.RFC3339), end.Format(time.RFC3339), minUnseenId)
 		if err != nil {
 			log.Panic().Stack().Err(err).Msgf("Error while selecting page after %d", minUnseenId)
 		}
