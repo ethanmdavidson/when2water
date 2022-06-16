@@ -41,9 +41,7 @@ func main() {
 	end := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(),
 		24, 0, 0, 0, time.UTC)
 
-	log.Info().Msgf("Loading data for period from %v to %v", start, end)
-
-	log.Info().Msgf("debug: %s, %s", start.Format(time.RFC3339), end.Format(time.RFC3339))
+	log.Info().Msgf("Loading data for period from %s to %s", start.Format(time.RFC3339), end.Format(time.RFC3339))
 
 	// load all tracked locations, in batches
 	db := database.NewDatabase(database.DefaultConnection, baseLogger).OpenDb()
@@ -58,8 +56,8 @@ func main() {
 			`SELECT t.id, t.lat_dd, t.lon_dd FROM tracked_location t
                     LEFT JOIN datapoint d on
                         t.id = d.location_id
-                        and d.start = '$1'
-                         and d.end = '$2'
+                        and d.start = $1
+                         and d.end = $2
                     WHERE t.id >= $3 and (d.id is null or datetime(d.collected) < datetime('now', '-3 hours') )
 					 order by t.id limit 100`,
 			start.Format(time.RFC3339), end.Format(time.RFC3339), minUnseenId)
@@ -98,6 +96,7 @@ func main() {
 				values[i] = fmt.Sprintf("(%d, '%s', '%s', %d, %d, '%s')",
 					d.LocationId, d.Start, d.End, d.PrecipMicron, d.EvapMicron, d.Collected)
 			}
+			//TODO: this is vulnerable to sql injection. need to figure out a better way
 			result := tx.MustExec(insertStmt + strings.Join(values, ",") + conflictClause)
 			rowsAffected, err := result.RowsAffected()
 			if err != nil {
