@@ -5,6 +5,7 @@
 .PHONY: check build run clean prep
 
 # these are automated checks that can be completed quickly
+# (should be <1s when caches are pre-populated)
 check:
 	go mod tidy
 	go fmt ./...
@@ -22,7 +23,7 @@ build:
 	go build -trimpath -o=./bin/ ./cmd/...
 
 run: build
-	./bin/loadData -debug -pretty
+	./bin/loadData -debug -pretty -daemon=false
 
 clean:
 	go clean -cache -r

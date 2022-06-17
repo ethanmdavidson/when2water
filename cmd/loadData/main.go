@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"github.com/go-co-op/gocron"
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/logging"
@@ -24,7 +25,7 @@ fixed format).
 func main() {
 	debug := flag.Bool("debug", false, "sets log level to debug")
 	pretty := flag.Bool("pretty", false, "enables pretty logging")
-	//daemon := flag.Bool("daemon", true, "run in daemon mode")
+	daemon := flag.Bool("daemon", true, "run in daemon mode")
 	flag.Parse()
 
 	logging.SetGlobalOptions(*debug)
@@ -36,7 +37,20 @@ func main() {
 
 	log.Info().Msgf("Starting when2water loadData, version %s", common.VersionString)
 
-	loadDataForTomorrow(log, api, handler)
+	if !*daemon {
+		log.Info().Msg("Not in daemon mode, will load tomorrow and quit")
+		loadDataForTomorrow(log, api, handler)
+	} else {
+		log.Info().Msg("In daemon mode, will load data every 6 hours until sigterm")
+		scheduler := gocron.NewScheduler(time.UTC)
+		_, err := scheduler.Every(6).Hours().SingletonMode().Do(
+			func() { loadDataForTomorrow(log, api, handler) })
+		if err != nil {
+			log.Fatal().Err(err).Msg("Error scheduling job")
+		}
+		//may need a sigterm handler to gracefully shut down
+		scheduler.StartBlocking()
+	}
 }
 
 func loadDataForTomorrow(log zerolog.Logger, api ndfd.Api, handler database.Handler) {
