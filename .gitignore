@@ -1,7 +1,9 @@
 # Intellij
 .idea
 
-when2water
-when2water.db
 bin
 **/testdata/
+
+when2water.db
+when2water.db-shm
+when2water.db-wal

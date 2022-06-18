@@ -25,7 +25,7 @@ fixed format).
 func main() {
 	debug := flag.Bool("debug", false, "sets log level to debug")
 	pretty := flag.Bool("pretty", false, "enables pretty logging")
-	daemon := flag.Bool("daemon", true, "run in daemon mode")
+	daemon := flag.Bool("daemon", false, "run in daemon mode")
 	flag.Parse()
 
 	logging.SetGlobalOptions(*debug)
@@ -33,9 +33,9 @@ func main() {
 	baseLogger := logging.NewBaseLogger(*pretty)
 	log := baseLogger.SubLogger("load")
 	api := ndfd.NewNDFDApi(baseLogger)
-	handler := database.NewHandler(database.DefaultConnection, baseLogger)
+	handler := database.NewHandler(database.DefaultConnection, "", baseLogger)
 
-	log.Info().Msgf("Starting when2water loadData, version %s", common.VersionString)
+	log.Info().Msgf("Starting when2water loader, version %s", common.VersionString)
 
 	if !*daemon {
 		log.Info().Msg("Not in daemon mode, will load tomorrow and quit")

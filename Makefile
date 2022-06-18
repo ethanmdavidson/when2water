@@ -2,30 +2,27 @@
 # simply meant to be a library of commands, to help me remember them;
 # and also as a shortcut for commands that are commonly used together.
 
-.PHONY: check build run clean prep
-
 # these are automated checks that can be completed quickly
-# (should be <1s when caches are pre-populated)
-check:
+# (should be <1s when caches are already populated)
+check: phony
 	go mod tidy
 	go fmt ./...
 	go vet ./...
 	staticcheck ./...
-	go test -cover ./...
 
 # these are more exhaustive checks that take longer to run
-test:
+test: check phony
 	go test -cover ./...
-	./scripts/fuzzAll.sh
+	./scripts/fuzzAll.sh 1
 
-build:
+build: phony
 	mkdir -p bin
-	go build -trimpath -o=./bin/ ./cmd/...
+	go build -trimpath --tags="sqlite_foreign_keys" -o=./bin/ ./cmd/...
 
-run: build
-	./bin/loadData -debug -pretty -daemon=false
+run: build phony
+	./bin/loader -debug -pretty -daemon=false
 
-clean:
+clean: phony
 	go clean -cache -r
 	rm -rf ./bin
 	# when2water.db file will not be automatically deleted.
@@ -33,11 +30,35 @@ clean:
 
 # `make prep` sets up the local environment for development.
 # It's not really meant to do everything for you, it's really
-# just a list of dependencies
-prep:
+# just a list of all dependencies that aren't covered by go.mod
+prep: phony
 	## Required for compilation
 	sudo apt install build-essential # build-essential is required for cgo (which is required by sqlite)
 	## Useful for other operations
 	go install honnef.co/go/tools/cmd/staticcheck@latest # staticcheck: grants -1 flexibility and +5 sanity
 	sudo apt install sqlite3 # sqlite cli, for manually looking at the db
 
+install: build phony
+	sudo systemctl stop when2water-loader.service
+	sudo mkdir -p /var/local/when2water/
+	sudo cp ./bin/loader /usr/local/bin/
+	sudo chown root:root /usr/local/bin/loader
+	sudo cp ./cmd/loader/when2water-loader.service /etc/systemd/system/
+	sudo chown root:root /etc/systemd/system/when2water-loader.service
+	sudo systemctl daemon-reload
+	sudo systemctl enable when2water-loader.service
+	sudo systemctl start when2water-loader.service
+
+uninstall: phony
+	sudo rm /usr/local/bin/loader
+	sudo rm /etc/systemd/system/when2water-loader.service
+	# Data in /var/local/when2water/ not automatically deleted.
+	# Remove that folder manually for a full uninstall.
+
+# instead of listing every target in .PHONY, we create one
+# 'phony' target which all the other targets depend on.
+# This saves me from having to remember to add each new target
+# to the .PHONY list, and is a little cleaner than putting
+# `.PHONY: target` before each target
+.PHONY: phony
+phony:

@@ -6,10 +6,6 @@ import (
 	"testing"
 )
 
-const (
-	expectedPrecision = 2 // normalized lat/lon should have 2 decimal places
-)
-
 func FuzzNormalizeLat(f *testing.F) {
 	for _, seed := range []string{"", "91", "45", "-20", "-91", "90.001", "0", "NAN"} {
 		f.Add(seed)

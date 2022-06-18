@@ -8,23 +8,47 @@ import (
 	"time"
 )
 
-const DefaultConnection = "file:when2water.db"
+const (
+	DefaultConnection = "file:when2water.db"
+	// DefaultOpts the default options used when opening db connections.
+	/* Since the database will be opened in read-only mode when serving web
+	traffic, we can enable some extra settings that improve durability at the
+	expense of speed.
+	*/
+	DefaultOpts = "?_foreign_keys=on" +
+		"&_journal=WAL" +
+		"&_sync=FULL"
+)
 
+// Handler is a helper for working with the database.
+/** It currently has a rather vague purpose and will probably be refactored at
+some point, when its role and the application structure are more clear.
+Each Handler should correspond 1 to 1 with a database connection. If you need
+a new connection, create a new handler and call OpenDb(). Don't reuse handlers.
+*/
 type Handler struct {
 	log        zerolog.Logger
 	connection string
 	db         *sqlx.DB
 }
 
-func NewHandler(connection string, baseLogger logging.BaseLogger) Handler {
+// NewHandler creates a new Handler for the given connection.
+// connection must be a connection string.
+// opts must be a string of url-encoded options beginning with '&'.
+func NewHandler(connection string, opts string, baseLogger logging.BaseLogger) Handler {
 	return Handler{
 		log:        baseLogger.SubLogger("db"),
-		connection: connection,
+		connection: connection + DefaultOpts + opts,
 	}
 }
 
-// OpenDb opens a DB connection and creates schema */
+// OpenDb opens a DB connection and creates the schema.
+// The database connection is both attached to the handler and returned,
+// so you can use the connection directly or via helper functions on Handler
 func (h *Handler) OpenDb() *sqlx.DB {
+	if h.db != nil {
+		h.log.Panic().Stack().Msg("Should only call OpenDb() once per handler")
+	}
 	h.log.Debug().Msg("Opening connection")
 	h.db = sqlx.MustConnect("sqlite3", h.connection)
 
@@ -38,9 +62,7 @@ func (h *Handler) OpenDb() *sqlx.DB {
 // GetLocationPage returns a list of up to 100 TrackedLocation objects which need to have data
 // loaded for the given time period.
 func (h Handler) GetLocationPage(minUnseenId int, start time.Time, end time.Time) []TrackedLocation {
-	if h.db == nil {
-		h.log.Panic().Stack().Msg("Must call OpenDb() before using this method")
-	}
+	h.panicIfNotOpen()
 	var locations []TrackedLocation
 	// select the next batch of 100 locations which haven't had the data for this period collected yet,
 	//  or the data for this period was collected more than 3 hours ago
@@ -61,10 +83,10 @@ func (h Handler) GetLocationPage(minUnseenId int, start time.Time, end time.Time
 
 // SaveDatapoints will save the given datapoints to the db.
 // If a datapoint with matching period already exists, the one with more recent collection time is kept.
+// Will roll back and panic if unable to save any datapoint (i.e. if any datapoint is unable
+// to be saved, none of the passed datapoints will be saved).
 func (h Handler) SaveDatapoints(datapoints []Datapoint) {
-	if h.db == nil {
-		h.log.Panic().Stack().Msg("Must call OpenDb() before using this method")
-	}
+	h.panicIfNotOpen()
 
 	tx := h.db.MustBegin()
 	//goland:noinspection SqlInsertValues due to false positive about id column not being set
@@ -82,18 +104,70 @@ func (h Handler) SaveDatapoints(datapoints []Datapoint) {
 	for _, d := range datapoints {
 		exec, err := stmt.Exec(d.LocationId, d.Start, d.End, d.PrecipMicron, d.EvapMicron, d.Collected)
 		if err != nil {
-			h.log.Error().Err(err).Msgf("Unable to insert datapoint %v", d)
+			_ = tx.Rollback()
+			h.log.Panic().Err(err).Msgf("Unable to insert datapoint %v", d)
 		}
 		rowsAffected, err := exec.RowsAffected()
 		if err != nil {
 			h.log.Error().Err(err).Msg("Unable to determine number of rows affected")
 		} else if rowsAffected != int64(1) {
-			h.log.Warn().Msgf("Affected %d rows, expected 1. Was datapoint a duplicate?", rowsAffected)
+			h.log.Warn().Msgf("Affected %d rows, expected 1. Was probably a duplicate.", rowsAffected)
 		}
 	}
 
 	err = tx.Commit()
 	if err != nil {
 		h.log.Panic().Err(err).Msg("Unable to commit transaction")
+	}
+}
+
+// SaveLocations saves a slice of TrackedLocation to the db.
+// Will roll back and panic if any location can't be saved.
+func (h Handler) SaveLocations(locations []TrackedLocation) {
+	h.panicIfNotOpen()
+
+	tx := h.db.MustBegin()
+	//goland:noinspection SqlInsertValues due to false positive about id column not being set
+	stmt, err := tx.Prepare(`INSERT INTO tracked_location (lat_dd, lon_dd) values (?, ?)`)
+
+	if err != nil {
+		h.log.Panic().Err(err).Msg("Unable to create prepared statement")
+	}
+
+	for _, l := range locations {
+		// is this really an appropriate place for this safety check? I'm not sure
+		// Doesn't hurt to be a little more careful around the db, but in general
+		// I think everything should probably get normalized+verified at instantiation.
+		normalLat, err := NormalizeLat(l.LatDeg)
+		if err != nil {
+			h.log.Panic().Err(err).Msg("Unable to normalize latitude!")
+		}
+		normalLon, err := NormalizeLon(l.LonDeg)
+		if err != nil {
+			h.log.Panic().Err(err).Msg("Unable to normalize longitude!")
+		}
+
+		exec, err := stmt.Exec(normalLat, normalLon)
+		if err != nil {
+			_ = tx.Rollback()
+			h.log.Panic().Err(err).Msgf("Unable to insert location %v", l)
+		}
+		rowsAffected, err := exec.RowsAffected()
+		if err != nil {
+			h.log.Error().Err(err).Msg("Unable to determine number of rows affected")
+		} else if rowsAffected != int64(1) {
+			h.log.Panic().Msgf("Affected %d rows, expected 1", rowsAffected)
+		}
+	}
+
+	err = tx.Commit()
+	if err != nil {
+		h.log.Panic().Err(err).Msg("Unable to commit transaction")
+	}
+}
+
+func (h Handler) panicIfNotOpen() {
+	if h.db == nil {
+		h.log.Panic().Stack().Msg("Must call OpenDb() before using this method")
 	}
 }

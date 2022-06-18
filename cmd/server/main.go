@@ -20,7 +20,7 @@ func main() {
 
 	log.Info().Msgf("Starting when2water server, version %s", common.VersionString)
 
-	handler := database.NewHandler(database.DefaultConnection, baseLogger)
+	handler := database.NewHandler(database.DefaultConnection, "&mode=ro&immutable=true", baseLogger)
 	db := handler.OpenDb()
 	defer db.Close()
 
