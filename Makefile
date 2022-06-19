@@ -12,7 +12,7 @@ check: phony
 
 # these are more exhaustive checks that take longer to run
 test: check phony
-	go test -cover ./...
+	go test -cover -race ./...
 	./scripts/fuzzAll.sh 1
 
 build: phony
