@@ -7,7 +7,9 @@ import (
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/logging"
 	"github.com/machinerychorus/when2water/internal/ndfd"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/rs/zerolog"
+	"net/http"
 	"time"
 )
 
@@ -43,11 +45,19 @@ func main() {
 	} else {
 		log.Info().Msg("In daemon mode, will load data every 6 hours until sigterm")
 		scheduler := gocron.NewScheduler(time.UTC)
-		_, err := scheduler.Every(6).Hours().SingletonMode().Do(
-			func() { loadDataForTomorrow(log, api, handler) })
+		_, err := scheduler.Every(6).Hours().Do(func() { loadDataForTomorrow(log, api, handler) })
 		if err != nil {
 			log.Fatal().Err(err).Msg("Error scheduling job")
 		}
+
+		// prometheus server is run as a scheduled job because it seems simpler to keep all our tasks in one place,
+		// and also the scheduler will automatically restart the server if it crashes (scheduling in SingletonMode
+		// means it will only start a new job if the previous one has stopped)
+		_, err = scheduler.Every(15).Seconds().SingletonMode().Do(func() { prometheusServer(log) })
+		if err != nil {
+			log.Fatal().Err(err).Msg("Error scheduling prometheus server")
+		}
+
 		//may need a sigterm handler to gracefully shut down
 		scheduler.StartBlocking()
 	}
@@ -87,4 +97,16 @@ func loadDataForTomorrow(log zerolog.Logger, api ndfd.Api, handler database.Hand
 		locations = handler.GetLocationPage(minUnseenId, start, end)
 	}
 	log.Info().Msg("Received empty page from DB, we must be done. See ya!")
+}
+
+// prometheusServer runs a basic webserver for serving prometheus metrics.
+// It will only have one endpoint (/metrics). This function blocks until
+// the server encounters an error.
+func prometheusServer(log zerolog.Logger) {
+	log.Info().Msg("Starting prometheus server on port 4444")
+	http.Handle("/metrics", promhttp.Handler())
+	err := http.ListenAndServe(":4444", nil)
+	if err != nil {
+		log.Error().Err(err).Msg("Prometheus server has crashed")
+	}
 }
