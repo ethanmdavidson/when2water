@@ -6,6 +6,7 @@ import (
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/logging"
 	"github.com/pkg/errors"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rs/zerolog"
 	"io/ioutil"
 	"net/http"
@@ -22,102 +23,6 @@ type Api struct {
 
 func NewNDFDApi(baseLogger logging.BaseLogger) Api {
 	return Api{log: baseLogger.SubLogger("ndfd")}
-}
-
-// GetDatapointsSingleLocation gets the currently forecasted/observed datapoints for
-// the given location and period.
-// It currently aggregates all the forecasted values into one datapoint that
-// spans the entire requested period, but this may change in the future.
-func (ndfd Api) GetDatapointsSingleLocation(
-	location database.TrackedLocation, periodStart time.Time, periodEnd time.Time) []database.Datapoint {
-	var log = ndfd.log.With().
-		Int("locationId", location.Id).
-		Time("start", periodStart).
-		Time("end", periodEnd).
-		Logger()
-	var results []database.Datapoint
-	req, err := http.NewRequest(http.MethodGet, baseUrl, nil)
-	if err != nil {
-		log.Error().Err(err).Msg("Unable to create request")
-		return results
-	}
-
-	req.Header.Set("User-Agent", "when2water/0.1 (machinerychorus@gmail.com)")
-
-	query := req.URL.Query()
-	query.Add("product", "time-series")
-	query.Add("XMLformat", "DWML")
-	query.Add("Unit", "m")
-	query.Add("evp24", "evp24")
-	query.Add("qpf", "qpf")
-	query.Add("lat", location.LatDeg)
-	query.Add("lon", location.LonDeg)
-	query.Add("begin", periodStart.Format(time.RFC3339))
-	query.Add("end", periodEnd.Format(time.RFC3339))
-	req.URL.RawQuery = query.Encode()
-
-	log.Debug().Str("url", req.URL.String()).Msg("Querying NDFD API")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		log.Error().Err(err).Msg("Unable to get response")
-		return results
-	}
-	if res.StatusCode != 200 {
-		log.Error().Msgf("Got non-200 response: %s", res.Status)
-		return results
-	}
-
-	bodyRaw, err := ioutil.ReadAll(res.Body)
-	//if running this function a lot, use fake data instead of doing http request, to reduce hits on api (should really just set up proper tests)
-	//bodyRaw, err := []byte(exampleResponse), nil
-
-	if err != nil {
-		log.Error().Err(err).Msg("unable to read body")
-	}
-	// for most problems, NDFD will respond with 200 status and an error in the body :\
-	prefixDataLen := 1024
-	if len(bodyRaw) <= prefixDataLen {
-		prefixDataLen = len(bodyRaw) - 1
-	}
-	bodyStart := string(bodyRaw[:prefixDataLen])
-	log.Debug().Str("bodyStart", bodyStart)
-
-	if strings.HasPrefix(bodyStart, "<error>") {
-		log.Error().Msgf("Got error response: %s", bodyStart)
-		return results
-	}
-
-	// parse XML
-	var parsedResponse = Dwml{}
-	err = xml.Unmarshal(bodyRaw, &parsedResponse)
-	if err != nil {
-		log.Error().Err(err).Msg("Unable to parse body")
-	} else {
-		//sum the values and create a new datapoint
-		precipData := parsedResponse.Data.Parameters[0].Precipitation
-		precip, err := sumValuesToMicron(precipData.Values, precipData.Units)
-		if err != nil {
-			log.Panic().Err(err).Msg("Unable to sum precipitation values")
-		}
-		evapData := parsedResponse.Data.Parameters[0].Evapotranspiration
-		evap, err := sumValuesToMicron(evapData.Values, evapData.Units)
-		if err != nil {
-			log.Panic().Err(err).Msg("Unable to sum evapotranspiration values")
-		}
-		// we aren't currently using/checking the returned start-valid-time
-		// and end-valid-time values, we're just trusting that the api
-		// will give us the range we expected.
-		results = append(results, database.Datapoint{
-			LocationId:   location.Id,
-			Start:        periodStart.Format(time.RFC3339),
-			End:          periodEnd.Format(time.RFC3339),
-			PrecipMicron: precip,
-			EvapMicron:   evap,
-			Collected:    parsedResponse.Head.Product.CreationDate,
-		})
-	}
-
-	return results
 }
 
 func (ndfd Api) GetDatapointsMultipleLocations(
@@ -152,6 +57,7 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 	}
 
 	req.Header.Set("User-Agent", "when2water/0.1 (machinerychorus@gmail.com)")
+	req.Header.Set("accept", "application/xml,*/*;q=0.9")
 
 	query := req.URL.Query()
 	query.Add("product", "time-series")
@@ -165,7 +71,9 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 	req.URL.RawQuery = query.Encode()
 
 	log.Debug().Str("url", req.URL.String()).Msg("Querying NDFD API")
+	timer := prometheus.NewTimer(ndfdLatency)
 	res, err := http.DefaultClient.Do(req)
+	timer.ObserveDuration()
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to get response")
 		return results
@@ -176,6 +84,7 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 	}
 
 	bodyRaw, err := ioutil.ReadAll(res.Body)
+	ndfdResponseSize.Observe(float64(len(bodyRaw)))
 
 	if err != nil {
 		log.Error().Err(err).Msg("unable to read body")

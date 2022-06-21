@@ -43,9 +43,14 @@ func main() {
 		log.Info().Msg("Not in daemon mode, will load tomorrow and quit")
 		loadDataForTomorrow(log, api, handler)
 	} else {
-		log.Info().Msg("In daemon mode, will load data every 6 hours until sigterm")
+		log.Info().Msg("In daemon mode, will load data until sigterm")
 		scheduler := gocron.NewScheduler(time.UTC)
-		_, err := scheduler.Every(6).Hours().Do(func() { loadDataForTomorrow(log, api, handler) })
+
+		// loadDataForTomorrow is run twice per day: at 10pm to get the best possible forecast for the
+		// next day, and at 11am to have some data in case 10pm run fails for some reason. Minutes after
+		// the hour were chosen semi-randomly, to be nice to their api.
+		_, err := scheduler.Every(1).Day().At("22:22").At("11:11").Do(
+			func() { loadDataForTomorrow(log, api, handler) })
 		if err != nil {
 			log.Fatal().Err(err).Msg("Error scheduling job")
 		}
@@ -57,6 +62,8 @@ func main() {
 		if err != nil {
 			log.Fatal().Err(err).Msg("Error scheduling prometheus server")
 		}
+
+		loadDataForTomorrow(log, api, handler)
 
 		//may need a sigterm handler to gracefully shut down
 		scheduler.StartBlocking()

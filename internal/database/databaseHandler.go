@@ -4,6 +4,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/machinerychorus/when2water/internal/logging"
 	_ "github.com/mattn/go-sqlite3"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rs/zerolog"
 	"time"
 )
@@ -63,6 +64,8 @@ func (h *Handler) OpenDb() *sqlx.DB {
 // loaded for the given time period.
 func (h Handler) GetLocationPage(minUnseenId int, start time.Time, end time.Time) []TrackedLocation {
 	h.panicIfNotOpen()
+	timer := prometheus.NewTimer(locationPageTime)
+	defer timer.ObserveDuration()
 	var locations []TrackedLocation
 	// select the next batch of 100 locations which haven't had the data for this period collected yet,
 	//  or the data for this period was collected more than 3 hours ago
@@ -102,7 +105,9 @@ func (h Handler) SaveDatapoints(datapoints []Datapoint) {
 	}
 
 	for _, d := range datapoints {
+		timer := prometheus.NewTimer(insertDatapointTime)
 		exec, err := stmt.Exec(d.LocationId, d.Start, d.End, d.PrecipMicron, d.EvapMicron, d.Collected)
+		timer.ObserveDuration()
 		if err != nil {
 			_ = tx.Rollback()
 			h.log.Panic().Err(err).Msgf("Unable to insert datapoint %v", d)
@@ -147,7 +152,9 @@ func (h Handler) SaveLocations(locations []TrackedLocation) {
 			h.log.Panic().Err(err).Msg("Unable to normalize longitude!")
 		}
 
+		timer := prometheus.NewTimer(insertLocationTime)
 		exec, err := stmt.Exec(normalLat, normalLon)
+		timer.ObserveDuration()
 		if err != nil {
 			_ = tx.Rollback()
 			h.log.Panic().Err(err).Msgf("Unable to insert location %v", l)
