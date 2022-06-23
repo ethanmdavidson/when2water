@@ -1,9 +1,12 @@
-# Intellij
+# IDE crap
 .idea
+.vscode
 
+# golang crap
 bin
 **/testdata/
 
+# when2water crap
 when2water.db
 when2water.db-shm
 when2water.db-wal

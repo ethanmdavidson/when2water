@@ -15,7 +15,7 @@ Maybe https://api.met.no/doc/locationforecast/datamodel could be used?
 
 ## Features & Roadmap
 
-1. TODO: Collect data from NWS
+1. Collect data from NWS
 2. TODO: API to expose collected data
 3. TODO: Minimal frontend (display rolling weekly sums)
 4. TODO: Email reminders when watering is required
@@ -66,3 +66,48 @@ local measurement will always be more accurate and effective
   provides forecasted reference evapotranspiration (FRET) values.
 - [NWS API](https://www.weather.gov/documentation/services-web-api)
   provides observed precipitation values.
+
+## Architecture
+
+```mermaid
+graph TD;
+  loader[[loader daemon]];
+  database[(database)];
+  nws[NWS API];
+  user([user]);
+  subgraph fly.io?
+    server[[api server]];
+  end
+
+  nws-->loader;
+  loader-->database;
+  database-.copied daily.->server;
+
+  server -- new locations --> loader;
+  user -- read data --> server;
+  user -- request new location --> server;
+```
+
+Every day, the loader daemon queries the NWS API for the precipitation 
+and evapotranspiration forecast for each location in the 
+`tracked_location` table. This data is saved into the `datapoint` 
+table. 
+
+Every day, the database is copied up to the API server. The API
+server opens the database in read-only mode. Any requests which
+require storing data (e.g. a user requests a new location to be 
+tracked) will write to a temporary cache. The loader will periodically
+make a request to the API to load the cached data into the 
+database.
+
+The loader daemon is the only part of the system that ever writes
+to the database. This design is used to keep things simple and
+scalable. 
+
+## Design Philosophy
+
+I'm trying to keep this as simple as possible, for several reasons:
+
+1) Constraints breed creativity
+2) Complexity is evil
+3) The budget is 0$
