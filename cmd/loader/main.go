@@ -28,6 +28,7 @@ func main() {
 	debug := flag.Bool("debug", false, "sets log level to debug")
 	pretty := flag.Bool("pretty", false, "enables pretty logging")
 	daemon := flag.Bool("daemon", false, "run in daemon mode")
+	metrics := flag.Bool("metrics", false, "adds a prometheus exporter to the daemon")
 	flag.Parse()
 
 	logging.SetGlobalOptions(*debug)
@@ -41,6 +42,9 @@ func main() {
 
 	if !*daemon {
 		log.Info().Msg("Not in daemon mode, will load tomorrow and quit")
+		if *metrics {
+			log.Warn().Msg("Metrics exporter only works in daemon mode")
+		}
 		loadDataForTomorrow(log, api, handler)
 	} else {
 		log.Info().Msg("In daemon mode, will load data until sigterm")
@@ -58,9 +62,11 @@ func main() {
 		// prometheus server is run as a scheduled job because it seems simpler to keep all our tasks in one place,
 		// and also the scheduler will automatically restart the server if it crashes (scheduling in SingletonMode
 		// means it will only start a new job if the previous one has stopped)
-		_, err = scheduler.Every(15).Seconds().SingletonMode().Do(func() { prometheusServer(log) })
-		if err != nil {
-			log.Fatal().Err(err).Msg("Error scheduling prometheus server")
+		if *metrics {
+			_, err = scheduler.Every(15).Minutes().SingletonMode().Do(func() { prometheusServer(log) })
+			if err != nil {
+				log.Fatal().Err(err).Msg("Error scheduling prometheus server")
+			}
 		}
 
 		loadDataForTomorrow(log, api, handler)

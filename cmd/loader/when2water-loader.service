@@ -4,7 +4,7 @@ Documentation="https://github.com/MachineryChorus/when2water"
 
 [Service]
 Type=exec
-ExecStart=/usr/local/bin/loader -daemon -debug
+ExecStart=/usr/local/bin/loader -daemon -debug -metrics
 Restart=always
 WorkingDirectory=/var/local/when2water/
 
