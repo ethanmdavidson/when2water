@@ -67,25 +67,47 @@ local measurement will always be more accurate and effective
 - [NWS API](https://www.weather.gov/documentation/services-web-api)
   provides observed precipitation values.
 
+## Design Philosophy
+
+I'm trying to keep this as simple as possible, for several reasons:
+
+1) Constraints breed creativity
+2) Complexity is evil
+3) The budget is 0$
+
 ## Architecture
+
+This diagram shows the main parts of the system, as well as
+the general "data flow".
 
 ```mermaid
 graph TD;
-  loader[[loader daemon]];
-  database[(database)];
-  nws[NWS API];
-  user([user]);
-  subgraph fly.io?
-    server[[api server]];
-  end
+accTitle: when2water system architecture
+accDescr {
+  A flow chart showing how data moves between and through the 
+  components of the when2water system.
+  }
 
-  nws-->loader;
-  loader-->database;
-  database-.copied daily.->server;
+loader[[loader daemon]];
+database[(database)];
+nws[NWS API];
+user([user]);
+subgraph fly.io?
+  server[[api server]];
+end
 
-  server -- new locations --> loader;
-  user -- read data --> server;
+nws -- forecast data --> loader;
+loader --> database;
+database -. copied daily .-> server;
+
+subgraph internet;
+  %% this subgraph is really just here to make the diagram
+  %% order a little nicer
   user -- request new location --> server;
+  server -- read data --> user;
+end;
+
+server -- new locations --> loader;
 ```
 
 Every day, the loader daemon queries the NWS API for the precipitation 
@@ -102,12 +124,22 @@ database.
 
 The loader daemon is the only part of the system that ever writes
 to the database. This design is used to keep things simple and
-scalable. 
+scalable, and allows us to play to the strengths of SQLite.
+This works because data doesn't need to flow through the system
+very quickly, since precipitation and evapotranspiration only
+need to balance over a week or more. Tracking forecast data on
+a 24 hour period gives us the granularity we need, while still
+leaving plenty of time for the data to circulate.
 
-## Design Philosophy
+### Potential Risks
 
-I'm trying to keep this as simple as possible, for several reasons:
-
-1) Constraints breed creativity
-2) Complexity is evil
-3) The budget is 0$
+The problems that I can foresee with this design mostly
+revolve around the fact that the API server can't write directly
+to the database. This introduces the risk of data loss (if the server
+crashes between a user write and a loader poll) and data 
+conflict/races (two users write conflicting data to two different
+API servers). I may be able to mitigate this with by introducing
+some persistence behind the API servers (e.g. redis, litestream)
+and/or careful design (e.g. make it clear to users that their
+actions aren't completed immediately, use some sort of 
+[CRDT](https://en.wikipedia.org/wiki/Conflict-free_replicated_data_type)).
