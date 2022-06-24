@@ -64,6 +64,7 @@ func main() {
 		_, err := scheduler.Every(1).Day().At("22:22").At("11:11").Do(
 			func() { loadDataForTomorrow(log, api, handler) })
 		if err != nil {
+			sentry.CaptureException(err)
 			log.Fatal().Err(err).Msg("Error scheduling job")
 		}
 
@@ -73,6 +74,7 @@ func main() {
 		if *metrics {
 			_, err = scheduler.Every(15).Minutes().SingletonMode().Do(func() { prometheusServer(log) })
 			if err != nil {
+				sentry.CaptureException(err)
 				log.Fatal().Err(err).Msg("Error scheduling prometheus server")
 			}
 		}
@@ -105,11 +107,17 @@ func loadDataForTomorrow(log zerolog.Logger, api ndfd.Api, handler database.Hand
 		minUnseenId = maxId + 1
 		log.Info().Msgf("Received page with %d entries, id range from %d to %d", len(locations), minId, maxId)
 
-		datapoints := api.GetDatapointsMultipleLocations(locations, start, end)
+		datapoints, err := api.GetDatapointsMultipleLocations(locations, start, end)
+		if err != nil {
+			log.Error().Err(err).Msg("Failed to load datapoints")
+			sentry.CaptureException(err)
+		}
 		log.Info().Msgf("Collected %d datapoints", len(datapoints))
 
 		if len(datapoints) <= 0 {
-			log.Error().Msgf("API didn't return any datapoints!")
+			msg := fmt.Sprintf("NDFD didn't return any datapoints, expected %d", len(locations))
+			log.Error().Msg(msg)
+			sentry.CaptureMessage(msg)
 		} else {
 			handler.SaveDatapoints(datapoints)
 		}
@@ -129,6 +137,7 @@ func prometheusServer(log zerolog.Logger) {
 	err := http.ListenAndServe(":4444", nil)
 	if err != nil {
 		log.Error().Err(err).Msg("Prometheus server has crashed")
+		sentry.CaptureException(err)
 	}
 }
 

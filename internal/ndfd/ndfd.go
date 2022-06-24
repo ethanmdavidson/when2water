@@ -3,34 +3,42 @@ package ndfd
 import (
 	"encoding/xml"
 	"fmt"
-	"github.com/machinerychorus/when2water/internal/database"
-	"github.com/machinerychorus/when2water/internal/logging"
-	"github.com/pkg/errors"
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/rs/zerolog"
+	"github.com/getsentry/sentry-go"
 	"io/ioutil"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/machinerychorus/when2water/internal/database"
+	"github.com/machinerychorus/when2water/internal/logging"
+	"github.com/pkg/errors"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/rs/zerolog"
 )
 
-const baseUrl = "https://digital.mdl.nws.noaa.gov/xml/sample_products/browser_interface/ndfdXMLclient.php"
+const domain = "digital.mdl.nws.noaa.gov"
+const baseUrl = "https://" + domain + "/xml/sample_products/browser_interface/ndfdXMLclient.php"
 
 type Api struct {
-	log zerolog.Logger
+	log    zerolog.Logger
+	client http.Client
 }
 
 func NewNDFDApi(baseLogger logging.BaseLogger) Api {
-	return Api{log: baseLogger.SubLogger("ndfd")}
+	return Api{
+		log: baseLogger.SubLogger("ndfd"),
+		// very high timeout because NDFD api can be slow with large requests
+		client: http.Client{Timeout: time.Second * 30},
+	}
 }
 
 func (ndfd Api) GetDatapointsMultipleLocations(
-	locations []database.TrackedLocation, periodStart time.Time, periodEnd time.Time) []database.Datapoint {
+	locations []database.TrackedLocation, periodStart time.Time, periodEnd time.Time) ([]database.Datapoint, error) {
 
 	var results []database.Datapoint
 	if len(locations) <= 0 {
-		return results
+		return results, nil
 	}
 
 	listLatLon := make([]string, len(locations))
@@ -53,7 +61,7 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 	req, err := http.NewRequest(http.MethodGet, baseUrl, nil)
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to create request")
-		return results
+		return results, err
 	}
 
 	req.Header.Set("User-Agent", "when2water/0.1 (machinerychorus@gmail.com)")
@@ -72,15 +80,16 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 
 	log.Debug().Str("url", req.URL.String()).Msg("Querying NDFD API")
 	timer := prometheus.NewTimer(ndfdLatency)
-	res, err := http.DefaultClient.Do(req)
+	res, err := ndfd.client.Do(req)
 	timer.ObserveDuration()
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to get response")
-		return results
+		return results, err
 	}
 	if res.StatusCode != 200 {
-		log.Error().Msgf("Got non-200 response: %s", res.Status)
-		return results
+		err := fmt.Errorf("got non-200 response: %s", res.Status)
+		log.Error().Err(err).Msg("Bad response from NDFD")
+		return results, err
 	}
 
 	bodyRaw, err := ioutil.ReadAll(res.Body)
@@ -88,6 +97,7 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 
 	if err != nil {
 		log.Error().Err(err).Msg("unable to read body")
+		return results, err
 	}
 	// for most problems, NDFD will respond with 200 status and an error in the body :\
 	prefixDataLen := 1024
@@ -98,8 +108,9 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 	log.Debug().Str("bodyStart", bodyStart)
 
 	if strings.HasPrefix(bodyStart, "<error>") {
-		log.Error().Msgf("Got error response: %s", bodyStart)
-		return results
+		err := fmt.Errorf("error response from ndfd: %s", bodyStart)
+		log.Error().Err(err).Msg("NDFD appears to have signaled an error")
+		return results, err
 	}
 
 	// parse XML
@@ -107,61 +118,70 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 	err = xml.Unmarshal(bodyRaw, &parsedResponse)
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to parse body")
-	} else {
-		for _, location := range locations {
-			//sum the values and create a new datapoint
-			locationKey := ""
-			for _, l := range parsedResponse.Data.Locations {
-				if location.LocationEquals(l.Point.Latitude, l.Point.Longitude) {
-					locationKey = l.LocationKey
-					break
-				}
+		return results, err
+	}
+	for _, location := range locations {
+		//sum the values and create a new datapoint
+		locationKey := ""
+		for _, l := range parsedResponse.Data.Locations {
+			if location.LocationEquals(l.Point.Latitude, l.Point.Longitude) {
+				locationKey = l.LocationKey
+				break
 			}
-			if locationKey == "" {
-				log.Panic().Msgf("Unable to find location key for %v", location)
-			}
-
-			var params *Parameters
-			for _, p := range parsedResponse.Data.Parameters {
-				if p.ApplicableLocation == locationKey {
-					params = &p
-					break
-				}
-			}
-			if params == nil {
-				log.Panic().Msgf("Unable to find parameters for location key %s", locationKey)
-			}
-			//lint:ignore SA5011 params can't be nil because of log.Panic() above
-			precip, err := sumValuesToMicron(params.Precipitation.Values, params.Precipitation.Units)
-			if err != nil {
-				log.Panic().Err(err).Msg("Unable to sum precipitation values")
-			}
-			//lint:ignore SA5011 params can't be nil because of log.Panic() above
-			evap, err := sumValuesToMicron(params.Evapotranspiration.Values, params.Evapotranspiration.Units)
-			if err != nil {
-				log.Panic().Err(err).Msg("Unable to sum evapotranspiration values")
-			}
-			collectedTime, err := time.Parse(time.RFC3339, parsedResponse.Head.Product.CreationDate)
-			if err != nil {
-				log.Panic().Err(err).Msg("Product creation date wasn't in expected format")
-			}
-			// we aren't currently using/checking the returned start-valid-time
-			// and end-valid-time values, we're just trusting that the api
-			// will give us the range we expected.
-			res := database.Datapoint{
-				LocationId:   location.Id,
-				Start:        periodStart.Format(time.RFC3339),
-				End:          periodEnd.Format(time.RFC3339),
-				PrecipMicron: precip,
-				EvapMicron:   evap,
-				Collected:    collectedTime.Format(time.RFC3339),
-			}
-			log.Debug().Msgf("Collected datapoint %v", res)
-			results = append(results, res)
 		}
+		if locationKey == "" {
+			msg := fmt.Sprintf("Unable to find location key for %v", location)
+			sentry.CaptureMessage(msg)
+			log.Panic().Msg(msg) // should this really be a panic?
+			// all the panics in this section seem like lazy and inelegant
+			// error handling. This should probably be refactored.
+		}
+
+		var params *Parameters
+		for _, p := range parsedResponse.Data.Parameters {
+			if p.ApplicableLocation == locationKey {
+				params = &p
+				break
+			}
+		}
+		if params == nil {
+			msg := fmt.Sprintf("Unable to find parameters for location key %s", locationKey)
+			sentry.CaptureMessage(msg)
+			log.Panic().Msg(msg)
+		}
+		//lint:ignore SA5011 params can't be nil because of log.Panic() above
+		precip, err := sumValuesToMicron(params.Precipitation.Values, params.Precipitation.Units)
+		if err != nil {
+			sentry.CaptureException(err)
+			log.Panic().Err(err).Msg("Unable to sum precipitation values")
+		}
+		//lint:ignore SA5011 params can't be nil because of log.Panic() above
+		evap, err := sumValuesToMicron(params.Evapotranspiration.Values, params.Evapotranspiration.Units)
+		if err != nil {
+			sentry.CaptureException(err)
+			log.Panic().Err(err).Msg("Unable to sum evapotranspiration values")
+		}
+		collectedTime, err := time.Parse(time.RFC3339, parsedResponse.Head.Product.CreationDate)
+		if err != nil {
+			sentry.CaptureException(err)
+			log.Panic().Err(err).Msg("Product creation date wasn't in expected format")
+		}
+		// we aren't currently using/checking the returned start-valid-time
+		// and end-valid-time values, we're just trusting that the api
+		// will give us the range we expected.
+		res := database.Datapoint{
+			LocationId:   location.Id,
+			Start:        periodStart.Format(time.RFC3339),
+			End:          periodEnd.Format(time.RFC3339),
+			PrecipMicron: precip,
+			EvapMicron:   evap,
+			Collected:    collectedTime.Format(time.RFC3339),
+		}
+		log.Debug().Msgf("Collected datapoint %v", res)
+		results = append(results, res)
 	}
 
-	return results
+	return results, nil
 }
 
 //sumValuesToMicron will parse the given values as float64, apply an
