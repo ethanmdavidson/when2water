@@ -2,6 +2,13 @@ package main
 
 import (
 	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/getsentry/sentry-go"
 	"github.com/go-co-op/gocron"
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
@@ -9,8 +16,6 @@ import (
 	"github.com/machinerychorus/when2water/internal/ndfd"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/rs/zerolog"
-	"net/http"
-	"time"
 )
 
 /** This daemon will query data from various APIs and save it into the database.
@@ -34,11 +39,14 @@ func main() {
 	logging.SetGlobalOptions(*debug)
 
 	baseLogger := logging.NewBaseLogger(*pretty)
-	log := baseLogger.SubLogger("load")
+	log := baseLogger.SubLogger("ldr")
+
+	initSentry(log)
+	defer sentry.Flush(3 * time.Second)
 	api := ndfd.NewNDFDApi(baseLogger)
 	handler := database.NewHandler(database.DefaultConnection, "", baseLogger)
 
-	log.Info().Msgf("Starting when2water loader, version %s", common.VersionString)
+	log.Info().Msgf("Starting when2water-loader, version %s", common.VersionString)
 
 	if !*daemon {
 		log.Info().Msg("Not in daemon mode, will load tomorrow and quit")
@@ -121,5 +129,23 @@ func prometheusServer(log zerolog.Logger) {
 	err := http.ListenAndServe(":4444", nil)
 	if err != nil {
 		log.Error().Err(err).Msg("Prometheus server has crashed")
+	}
+}
+
+// initSentry will start the sentry client if the W2W_SENTRY_DSN env variable is set properly
+func initSentry(log zerolog.Logger) {
+	dsn := strings.TrimSpace(os.Getenv("W2W_SENTRY_DSN"))
+	if dsn == "" {
+		log.Info().Msg("not initializing sentry because W2W_SENTRY_DSN variable not set")
+		return
+	}
+
+	err := sentry.Init(sentry.ClientOptions{
+		Dsn:              dsn,
+		Release:          fmt.Sprintf("when2water-loader@%s", common.VersionString),
+		TracesSampleRate: 0.25,
+	})
+	if err != nil {
+		log.Fatal().Err(err).Msg("Unable to initialize sentry")
 	}
 }

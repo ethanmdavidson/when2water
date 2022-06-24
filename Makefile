@@ -48,6 +48,7 @@ install: build phony
 	sudo systemctl daemon-reload
 	sudo systemctl enable when2water-loader.service
 	sudo systemctl start when2water-loader.service
+	# use `systemctl edit when2water-loader.service` to set environment variables (e.g. sentry DSN)
 
 uninstall: phony
 	sudo rm /usr/local/bin/loader

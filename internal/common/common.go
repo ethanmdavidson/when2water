@@ -20,8 +20,7 @@ var VersionString = initVersionString(BuildInfo, ok)
 // initVersionString parses build info and returns a version string
 func initVersionString(info *buildinfo.BuildInfo, ok bool) string {
 	if !ok {
-		log.Error().Msg("Unable to determine version")
-		return "err"
+		log.Fatal().Msg("Unable to determine version")
 	}
 	result := getBuildSettingsValue(info.Settings, "vcs.revision")
 	if getBuildSettingsValue(info.Settings, "vcs.modified") == "true" {

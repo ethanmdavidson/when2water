@@ -141,6 +141,10 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 			if err != nil {
 				log.Panic().Err(err).Msg("Unable to sum evapotranspiration values")
 			}
+			collectedTime, err := time.Parse(time.RFC3339, parsedResponse.Head.Product.CreationDate)
+			if err != nil {
+				log.Panic().Err(err).Msg("Product creation date wasn't in expected format")
+			}
 			// we aren't currently using/checking the returned start-valid-time
 			// and end-valid-time values, we're just trusting that the api
 			// will give us the range we expected.
@@ -150,7 +154,7 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 				End:          periodEnd.Format(time.RFC3339),
 				PrecipMicron: precip,
 				EvapMicron:   evap,
-				Collected:    parsedResponse.Head.Product.CreationDate,
+				Collected:    collectedTime.Format(time.RFC3339),
 			}
 			log.Debug().Msgf("Collected datapoint %v", res)
 			results = append(results, res)
