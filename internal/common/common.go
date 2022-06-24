@@ -1,15 +1,14 @@
+// Package common contains constants and/or functions that are used across multiple
+// packages. Be careful what you put in here, overusing 'util' packages
+// like this one is a common anti-pattern. Sometimes copy+paste is better.
 package common
 
 import (
 	"debug/buildinfo"
-	"github.com/rs/zerolog/log"
 	"runtime/debug"
-)
 
-/* Common constants and/or functions that are used across multiple
-packages. Be careful what you put in here, overusing 'util' packages
-like this one is a common anti-pattern. Sometimes copy+paste is better.
-*/
+	"github.com/rs/zerolog/log"
+)
 
 // BuildInfo exposes debug.BuildInfo, not sure if this is useful or not
 var BuildInfo, ok = debug.ReadBuildInfo()

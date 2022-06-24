@@ -1,12 +1,15 @@
+// Package database contains code for working with the database, including structs
+// which map to tables/rows.
 package database
 
 import (
+	"time"
+
 	"github.com/jmoiron/sqlx"
 	"github.com/machinerychorus/when2water/internal/logging"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/rs/zerolog"
-	"time"
 )
 
 const (
@@ -25,7 +28,7 @@ const (
 /** It currently has a rather vague purpose and will probably be refactored at
 some point, when its role and the application structure are more clear.
 Each Handler should correspond 1 to 1 with a database connection. If you need
-a new connection, create a new handler and call OpenDb(). Don't reuse handlers.
+a new connection, create a new handler and call OpenDB(). Don't reuse handlers.
 */
 type Handler struct {
 	log        zerolog.Logger
@@ -43,12 +46,12 @@ func NewHandler(connection string, opts string, baseLogger logging.BaseLogger) H
 	}
 }
 
-// OpenDb opens a DB connection and creates the schema.
+// OpenDB opens a DB connection and creates the schema.
 // The database connection is both attached to the handler and returned,
 // so you can use the connection directly or via helper functions on Handler
-func (h *Handler) OpenDb() *sqlx.DB {
+func (h *Handler) OpenDB() *sqlx.DB {
 	if h.db != nil {
-		h.log.Panic().Stack().Msg("Should only call OpenDb() once per handler")
+		h.log.Panic().Stack().Msg("Should only call OpenDB() once per handler")
 	}
 	h.log.Debug().Msg("Opening connection")
 	h.db = sqlx.MustConnect("sqlite3", h.connection)
@@ -62,7 +65,7 @@ func (h *Handler) OpenDb() *sqlx.DB {
 
 // GetLocationPage returns a list of up to 100 TrackedLocation objects which need to have data
 // loaded for the given time period.
-func (h Handler) GetLocationPage(minUnseenId int, start time.Time, end time.Time) []TrackedLocation {
+func (h Handler) GetLocationPage(minUnseenID int, start time.Time, end time.Time) []TrackedLocation {
 	h.panicIfNotOpen()
 	timer := prometheus.NewTimer(locationPageTime)
 	defer timer.ObserveDuration()
@@ -77,9 +80,9 @@ func (h Handler) GetLocationPage(minUnseenId int, start time.Time, end time.Time
                          and d.end = $2
                     WHERE t.id >= $3 and (d.id is null or datetime(d.collected) < datetime('now', '-3 hours') )
 					 order by t.id limit 100`,
-		start.Format(time.RFC3339), end.Format(time.RFC3339), minUnseenId)
+		start.Format(time.RFC3339), end.Format(time.RFC3339), minUnseenID)
 	if err != nil {
-		h.log.Panic().Stack().Err(err).Msgf("Error while selecting page after %d", minUnseenId)
+		h.log.Panic().Stack().Err(err).Msgf("Error while selecting page after %d", minUnseenID)
 	}
 	return locations
 }
@@ -106,7 +109,7 @@ func (h Handler) SaveDatapoints(datapoints []Datapoint) {
 
 	for _, d := range datapoints {
 		timer := prometheus.NewTimer(insertDatapointTime)
-		exec, err := stmt.Exec(d.LocationId, d.Start, d.End, d.PrecipMicron, d.EvapMicron, d.Collected)
+		exec, err := stmt.Exec(d.LocationID, d.Start, d.End, d.PrecipMicron, d.EvapMicron, d.Collected)
 		timer.ObserveDuration()
 		if err != nil {
 			_ = tx.Rollback()
@@ -175,6 +178,6 @@ func (h Handler) SaveLocations(locations []TrackedLocation) {
 
 func (h Handler) panicIfNotOpen() {
 	if h.db == nil {
-		h.log.Panic().Stack().Msg("Must call OpenDb() before using this method")
+		h.log.Panic().Stack().Msg("Must call OpenDB() before using this method")
 	}
 }

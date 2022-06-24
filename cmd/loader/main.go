@@ -86,7 +86,7 @@ func main() {
 	}
 }
 
-func loadDataForTomorrow(log zerolog.Logger, api ndfd.Api, handler database.Handler) {
+func loadDataForTomorrow(log zerolog.Logger, api ndfd.API, handler database.Handler) {
 	// query NDFD API for tomorrow's data
 	tomorrow := time.Now().Add(24 * time.Hour)
 	start := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(),
@@ -97,15 +97,15 @@ func loadDataForTomorrow(log zerolog.Logger, api ndfd.Api, handler database.Hand
 	log.Info().Msgf("Loading data for period from %s to %s", start.Format(time.RFC3339), end.Format(time.RFC3339))
 
 	// load all tracked locations, in batches
-	db := handler.OpenDb()
+	db := handler.OpenDB()
 	defer db.Close()
-	minUnseenId := 0
-	locations := handler.GetLocationPage(minUnseenId, start, end)
+	minUnseenID := 0
+	locations := handler.GetLocationPage(minUnseenID, start, end)
 	for len(locations) > 0 {
 		// because of `order by` in sql query, I'm assuming slice will also be ordered properly
-		minId, maxId := locations[0].Id, locations[len(locations)-1].Id
-		minUnseenId = maxId + 1
-		log.Info().Msgf("Received page with %d entries, id range from %d to %d", len(locations), minId, maxId)
+		minID, maxID := locations[0].ID, locations[len(locations)-1].ID
+		minUnseenID = maxID + 1
+		log.Info().Msgf("Received page with %d entries, id range from %d to %d", len(locations), minID, maxID)
 
 		datapoints, err := api.GetDatapointsMultipleLocations(locations, start, end)
 		if err != nil {
@@ -123,7 +123,7 @@ func loadDataForTomorrow(log zerolog.Logger, api ndfd.Api, handler database.Hand
 		}
 
 		//load next page
-		locations = handler.GetLocationPage(minUnseenId, start, end)
+		locations = handler.GetLocationPage(minUnseenID, start, end)
 	}
 	log.Info().Msg("Received empty page from DB, we must be done. See ya!")
 }

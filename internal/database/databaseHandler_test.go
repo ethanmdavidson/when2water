@@ -1,14 +1,15 @@
 package database
 
 import (
-	"github.com/machinerychorus/when2water/internal/logging"
 	"testing"
+
+	"github.com/machinerychorus/when2water/internal/logging"
 )
 
 func TestDatabaseInitialization(*testing.T) {
 	logger := logging.NewBaseLogger(true)
 	handler := NewHandler(":memory:", "", logger)
-	conn := handler.OpenDb()
+	conn := handler.OpenDB()
 
 	//verify that all required tables got created
 	conn.MustExec("select * from datapoint")
@@ -18,7 +19,7 @@ func TestDatabaseInitialization(*testing.T) {
 func TestHandler_SaveDatapoints(t *testing.T) {
 	logger := logging.NewBaseLogger(true)
 	handler := NewHandler(":memory:", "", logger)
-	conn := handler.OpenDb()
+	conn := handler.OpenDB()
 
 	handler.SaveLocations(testLocations)
 	handler.SaveDatapoints(testDatapoints)
@@ -36,28 +37,28 @@ func TestHandler_SaveDatapoints(t *testing.T) {
 
 var testDatapoints = []Datapoint{
 	{
-		LocationId:   1,
+		LocationID:   1,
 		Start:        "2022-03-25T00:00:00Z",
 		End:          "2022-03-26T00:00:00Z",
 		PrecipMicron: 66,
 		EvapMicron:   1337,
 		Collected:    "2022-03-24T00:00:00Z",
 	}, {
-		LocationId:   2,
+		LocationID:   2,
 		Start:        "2022-03-25T00:00:00Z",
 		End:          "2022-03-26T00:00:00Z",
 		PrecipMicron: 420,
 		EvapMicron:   58008,
 		Collected:    "2022-03-24T00:00:00Z",
 	}, {
-		LocationId:   1,
+		LocationID:   1,
 		Start:        "2022-03-26T00:00:00Z",
 		End:          "2022-03-27T00:00:00Z",
 		PrecipMicron: 0,
 		EvapMicron:   42,
 		Collected:    "2022-03-25T00:00:00Z",
 	}, {
-		LocationId:   2,
+		LocationID:   2,
 		Start:        "2022-03-26T00:00:00Z",
 		End:          "2022-03-27T00:00:00Z",
 		PrecipMicron: 69,
@@ -65,7 +66,7 @@ var testDatapoints = []Datapoint{
 		Collected:    "2022-03-25T00:00:00Z",
 	}, {
 		// this is a duplicate datapoint that won't get saved
-		LocationId:   2,
+		LocationID:   2,
 		Start:        "2022-03-26T00:00:00Z",
 		End:          "2022-03-27T00:00:00Z",
 		PrecipMicron: 69,
@@ -76,11 +77,11 @@ var testDatapoints = []Datapoint{
 
 var testLocations = []TrackedLocation{
 	{
-		Id:     1,
+		ID:     1,
 		LatDeg: "42.42",
 		LonDeg: "-17.77",
 	}, {
-		Id:     2,
+		ID:     2,
 		LatDeg: "-42.42",
 		LonDeg: "20.22",
 	},

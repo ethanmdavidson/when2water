@@ -1,3 +1,5 @@
+// Package ndfd provides a relatively high-level interface for interacting with the NDFD API.
+// It will generally return the data types defined in database (i.e. database.Datapoint and database.TrackedLocation).
 package ndfd
 
 import (
@@ -18,22 +20,22 @@ import (
 )
 
 const domain = "digital.mdl.nws.noaa.gov"
-const baseUrl = "https://" + domain + "/xml/sample_products/browser_interface/ndfdXMLclient.php"
+const baseURL = "https://" + domain + "/xml/sample_products/browser_interface/ndfdXMLclient.php"
 
-type Api struct {
+type API struct {
 	log    zerolog.Logger
 	client http.Client
 }
 
-func NewNDFDApi(baseLogger logging.BaseLogger) Api {
-	return Api{
+func NewNDFDApi(baseLogger logging.BaseLogger) API {
+	return API{
 		log: baseLogger.SubLogger("ndfd"),
 		// very high timeout because NDFD api can be slow with large requests
 		client: http.Client{Timeout: time.Second * 30},
 	}
 }
 
-func (ndfd Api) GetDatapointsMultipleLocations(
+func (ndfd API) GetDatapointsMultipleLocations(
 	locations []database.TrackedLocation, periodStart time.Time, periodEnd time.Time) ([]database.Datapoint, error) {
 
 	var results []database.Datapoint
@@ -42,23 +44,23 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 	}
 
 	listLatLon := make([]string, len(locations))
-	maxId, minId := locations[0].Id, locations[0].Id
+	maxID, minID := locations[0].ID, locations[0].ID
 	for i, location := range locations {
 		listLatLon[i] = location.LatDeg + "," + location.LonDeg
-		if location.Id > maxId {
-			maxId = location.Id
-		} else if location.Id < minId {
-			minId = location.Id
+		if location.ID > maxID {
+			maxID = location.ID
+		} else if location.ID < minID {
+			minID = location.ID
 		}
 	}
 	var log = ndfd.log.With().
-		Int("minLocationId", minId).
-		Int("maxLocationId", maxId).
+		Int("minLocationId", minID).
+		Int("maxLocationId", maxID).
 		Time("start", periodStart).
 		Time("end", periodEnd).
 		Logger()
 
-	req, err := http.NewRequest(http.MethodGet, baseUrl, nil)
+	req, err := http.NewRequest(http.MethodGet, baseURL, nil)
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to create request")
 		return results, err
@@ -170,7 +172,7 @@ func (ndfd Api) GetDatapointsMultipleLocations(
 		// and end-valid-time values, we're just trusting that the api
 		// will give us the range we expected.
 		res := database.Datapoint{
-			LocationId:   location.Id,
+			LocationID:   location.ID,
 			Start:        periodStart.Format(time.RFC3339),
 			End:          periodEnd.Format(time.RFC3339),
 			PrecipMicron: precip,

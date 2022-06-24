@@ -1,9 +1,11 @@
+// Package logging contains some helpers for working with zerolog
 package logging
 
 import (
-	"github.com/rs/zerolog"
 	"os"
 	"time"
+
+	"github.com/rs/zerolog"
 )
 
 // BaseLogger is a zerolog.Logger with our default settings.
