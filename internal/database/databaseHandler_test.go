@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
-	"github.com/machinerychorus/when2water/internal/logging"
+	"github.com/machinerychorus/when2water/internal/observe"
 )
 
 func TestDatabaseInitialization(*testing.T) {
@@ -111,8 +111,8 @@ func TestPanicIfNotOpened(t *testing.T) {
 		}
 	}()
 
-	logger := logging.NewBaseLogger(true)
-	handler := NewHandler(":memory:", "", logger)
+	observer := observe.NewObserver(true, "")
+	handler := NewHandler(":memory:", "", observer)
 	handler.SaveLocations(testLocations)
 }
 
@@ -123,15 +123,15 @@ func TestPanicIfOpenedTwice(t *testing.T) {
 		}
 	}()
 
-	logger := logging.NewBaseLogger(true)
-	handler := NewHandler(":memory:", "", logger)
+	observer := observe.NewObserver(true, "")
+	handler := NewHandler(":memory:", "", observer)
 	handler.OpenDB()
 	handler.OpenDB()
 }
 
 func setupConnection() (Handler, *sqlx.DB) {
-	logger := logging.NewBaseLogger(true)
-	handler := NewHandler(":memory:", "", logger)
+	observer := observe.NewObserver(true, "")
+	handler := NewHandler(":memory:", "", observer)
 	return handler, handler.OpenDB()
 }
 

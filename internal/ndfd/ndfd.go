@@ -5,7 +5,6 @@ package ndfd
 import (
 	"encoding/xml"
 	"fmt"
-	"github.com/getsentry/sentry-go"
 	"io/ioutil"
 	"net/http"
 	"strconv"
@@ -13,29 +12,32 @@ import (
 	"time"
 
 	"github.com/machinerychorus/when2water/internal/database"
-	"github.com/machinerychorus/when2water/internal/logging"
+	"github.com/machinerychorus/when2water/internal/observe"
 	"github.com/pkg/errors"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/rs/zerolog"
 )
 
 const domain = "digital.mdl.nws.noaa.gov"
 const baseURL = "https://" + domain + "/xml/sample_products/browser_interface/ndfdXMLclient.php"
 
 type API struct {
-	log    zerolog.Logger
-	client http.Client
+	obs     observe.Observer
+	metrics metrics
+	client  http.Client
 }
 
-func NewNDFDApi(baseLogger logging.BaseLogger) API {
+func NewNDFDApi(baseObserver observe.Observer) API {
+	subObs := baseObserver.SubObserver("ndfd")
+	metrics := initMetrics(subObs)
 	return API{
-		log: baseLogger.SubLogger("ndfd"),
+		obs:     subObs,
+		metrics: metrics,
 		// very high timeout because NDFD api can be slow with large requests
 		client: http.Client{Timeout: time.Second * 30},
 	}
 }
 
-func (ndfd API) GetDatapointsMultipleLocations(
+func (a *API) GetDatapointsMultipleLocations(
 	locations []database.TrackedLocation, periodStart time.Time, periodEnd time.Time) ([]database.Datapoint, error) {
 
 	var results []database.Datapoint
@@ -53,7 +55,7 @@ func (ndfd API) GetDatapointsMultipleLocations(
 			minID = location.ID
 		}
 	}
-	var log = ndfd.log.With().
+	var log = a.obs.Log.With().
 		Int("minLocationId", minID).
 		Int("maxLocationId", maxID).
 		Time("start", periodStart).
@@ -81,8 +83,8 @@ func (ndfd API) GetDatapointsMultipleLocations(
 	req.URL.RawQuery = query.Encode()
 
 	log.Debug().Str("url", req.URL.String()).Msg("Querying NDFD API")
-	timer := prometheus.NewTimer(ndfdLatency)
-	res, err := ndfd.client.Do(req)
+	timer := prometheus.NewTimer(a.metrics.latency)
+	res, err := a.client.Do(req)
 	timer.ObserveDuration()
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to get response")
@@ -95,7 +97,7 @@ func (ndfd API) GetDatapointsMultipleLocations(
 	}
 
 	bodyRaw, err := ioutil.ReadAll(res.Body)
-	ndfdResponseSize.Observe(float64(len(bodyRaw)))
+	a.metrics.responseSize.Observe(float64(len(bodyRaw)))
 
 	if err != nil {
 		log.Error().Err(err).Msg("unable to read body")
@@ -133,7 +135,7 @@ func (ndfd API) GetDatapointsMultipleLocations(
 		}
 		if locationKey == "" {
 			msg := fmt.Sprintf("Unable to find location key for %v", location)
-			sentry.CaptureMessage(msg)
+			a.obs.Sentry.CaptureMessage(msg)
 			log.Panic().Msg(msg) // should this really be a panic?
 			// all the panics in this section seem like lazy and inelegant
 			// error handling. This should probably be refactored.
@@ -148,24 +150,24 @@ func (ndfd API) GetDatapointsMultipleLocations(
 		}
 		if params == nil {
 			msg := fmt.Sprintf("Unable to find parameters for location key %s", locationKey)
-			sentry.CaptureMessage(msg)
+			a.obs.Sentry.CaptureMessage(msg)
 			log.Panic().Msg(msg)
 		}
 		//lint:ignore SA5011 params can't be nil because of log.Panic() above
 		precip, err := sumValuesToMicron(params.Precipitation.Values, params.Precipitation.Units)
 		if err != nil {
-			sentry.CaptureException(err)
+			a.obs.Sentry.CaptureException(err)
 			log.Panic().Err(err).Msg("Unable to sum precipitation values")
 		}
 		//lint:ignore SA5011 params can't be nil because of log.Panic() above
 		evap, err := sumValuesToMicron(params.Evapotranspiration.Values, params.Evapotranspiration.Units)
 		if err != nil {
-			sentry.CaptureException(err)
+			a.obs.Sentry.CaptureException(err)
 			log.Panic().Err(err).Msg("Unable to sum evapotranspiration values")
 		}
 		collectedTime, err := time.Parse(time.RFC3339, parsedResponse.Head.Product.CreationDate)
 		if err != nil {
-			sentry.CaptureException(err)
+			a.obs.Sentry.CaptureException(err)
 			log.Panic().Err(err).Msg("Product creation date wasn't in expected format")
 		}
 		// we aren't currently using/checking the returned start-valid-time

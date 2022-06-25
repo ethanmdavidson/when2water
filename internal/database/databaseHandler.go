@@ -5,12 +5,10 @@ package database
 import (
 	"time"
 
-	"github.com/getsentry/sentry-go"
 	"github.com/jmoiron/sqlx"
-	"github.com/machinerychorus/when2water/internal/logging"
+	"github.com/machinerychorus/when2water/internal/observe"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/rs/zerolog"
 )
 
 const (
@@ -33,7 +31,8 @@ a new connection, create a new handler and call OpenDB(). Don't reuse handlers
 after the connection has been closed.
 */
 type Handler struct {
-	log        zerolog.Logger
+	obs        observe.Observer
+	metrics    metrics
 	connection string
 	db         *sqlx.DB
 }
@@ -41,11 +40,15 @@ type Handler struct {
 // NewHandler creates a new Handler for the given connection.
 // connection must be a connection string.
 // opts must be a string of url-encoded options beginning with '&'.
-func NewHandler(connection string, opts string, baseLogger logging.BaseLogger) Handler {
-	return Handler{
-		log:        baseLogger.SubLogger("db"),
+func NewHandler(connection string, opts string, baseObserver observe.Observer) Handler {
+	h := Handler{
+		obs:        baseObserver.SubObserver("db"),
+		metrics:    metrics{},
 		connection: connection + DefaultOpts + opts,
 	}
+	h.metrics = h.initMetrics()
+
+	return h
 }
 
 // OpenDB opens a DB connection and creates the schema.
@@ -53,12 +56,12 @@ func NewHandler(connection string, opts string, baseLogger logging.BaseLogger) H
 // so you can use the connection directly or via helper functions on Handler
 func (h *Handler) OpenDB() *sqlx.DB {
 	if h.db != nil {
-		h.log.Panic().Stack().Msg("Should only call OpenDB() once per handler")
+		h.obs.Log.Panic().Stack().Msg("Should only call OpenDB() once per handler")
 	}
-	h.log.Debug().Msg("Opening connection")
+	h.obs.Log.Debug().Msg("Opening connection")
 	h.db = sqlx.MustConnect("sqlite3", h.connection)
 
-	h.log.Debug().Msg("Running migrations")
+	h.obs.Log.Debug().Msg("Running migrations")
 	h.db.MustExec(trackedLocationSchema)
 	h.db.MustExec(datapointSchema)
 
@@ -67,9 +70,9 @@ func (h *Handler) OpenDB() *sqlx.DB {
 
 // GetLocationPage returns a list of up to 100 TrackedLocation objects which need to have data
 // loaded for the given time period.
-func (h Handler) GetLocationPage(minUnseenID int, start time.Time, end time.Time) []TrackedLocation {
+func (h *Handler) GetLocationPage(minUnseenID int, start time.Time, end time.Time) []TrackedLocation {
 	h.panicIfNotOpen()
-	timer := prometheus.NewTimer(locationPageTime)
+	timer := prometheus.NewTimer(h.metrics.locationPageTime)
 	defer timer.ObserveDuration()
 	var locations []TrackedLocation
 	// select the next batch of 100 locations which haven't had the data for this period collected yet,
@@ -84,8 +87,8 @@ func (h Handler) GetLocationPage(minUnseenID int, start time.Time, end time.Time
 					 order by t.id limit 100`,
 		start.Format(time.RFC3339), end.Format(time.RFC3339), minUnseenID)
 	if err != nil {
-		sentry.CaptureException(err)
-		h.log.Panic().Stack().Err(err).Msgf("Error while selecting page after %d", minUnseenID)
+		h.obs.Sentry.CaptureException(err)
+		h.obs.Log.Panic().Stack().Err(err).Msgf("Error while selecting page after %d", minUnseenID)
 	}
 	return locations
 }
@@ -94,7 +97,7 @@ func (h Handler) GetLocationPage(minUnseenID int, start time.Time, end time.Time
 // If a datapoint with matching period already exists, the one with more recent collection time is kept.
 // Will roll back and panic if unable to save any datapoint (i.e. if any datapoint is unable
 // to be saved, none of the passed datapoints will be saved).
-func (h Handler) SaveDatapoints(datapoints []Datapoint) {
+func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
 	h.panicIfNotOpen()
 
 	tx := h.db.MustBegin()
@@ -107,37 +110,37 @@ func (h Handler) SaveDatapoints(datapoints []Datapoint) {
 				WHERE collected is null or collected < excluded.collected`)
 
 	if err != nil {
-		sentry.CaptureException(err)
-		h.log.Panic().Err(err).Msg("Unable to create prepared statement")
+		h.obs.Sentry.CaptureException(err)
+		h.obs.Log.Panic().Err(err).Msg("Unable to create prepared statement")
 	}
 
 	for _, d := range datapoints {
-		timer := prometheus.NewTimer(insertDatapointTime)
+		timer := prometheus.NewTimer(h.metrics.insertDatapointTime)
 		exec, err := stmt.Exec(d.LocationID, d.Start, d.End, d.PrecipMicron, d.EvapMicron, d.Collected)
 		timer.ObserveDuration()
 		if err != nil {
 			_ = tx.Rollback()
-			h.log.Panic().Err(err).Msgf("Unable to insert datapoint %v", d)
+			h.obs.Log.Panic().Err(err).Msgf("Unable to insert datapoint %v", d)
 		}
 		rowsAffected, err := exec.RowsAffected()
 		if err != nil {
-			sentry.CaptureException(err)
-			h.log.Error().Err(err).Msg("Unable to determine number of rows affected")
+			h.obs.Sentry.CaptureException(err)
+			h.obs.Log.Error().Err(err).Msg("Unable to determine number of rows affected")
 		} else if rowsAffected != int64(1) {
-			h.log.Warn().Msgf("Affected %d rows, expected 1. Was probably a duplicate.", rowsAffected)
+			h.obs.Log.Warn().Msgf("Affected %d rows, expected 1. Was probably a duplicate.", rowsAffected)
 		}
 	}
 
 	err = tx.Commit()
 	if err != nil {
-		sentry.CaptureException(err)
-		h.log.Panic().Err(err).Msg("Unable to commit transaction")
+		h.obs.Sentry.CaptureException(err)
+		h.obs.Log.Panic().Err(err).Msg("Unable to commit transaction")
 	}
 }
 
 // SaveLocations saves a slice of TrackedLocation to the db.
 // Will roll back and panic if any location can't be saved.
-func (h Handler) SaveLocations(locations []TrackedLocation) {
+func (h *Handler) SaveLocations(locations []TrackedLocation) {
 	h.panicIfNotOpen()
 
 	tx := h.db.MustBegin()
@@ -145,8 +148,8 @@ func (h Handler) SaveLocations(locations []TrackedLocation) {
 	stmt, err := tx.Prepare(`INSERT INTO tracked_location (lat_dd, lon_dd) values (?, ?)`)
 
 	if err != nil {
-		sentry.CaptureException(err)
-		h.log.Panic().Err(err).Msg("Unable to create prepared statement")
+		h.obs.Sentry.CaptureException(err)
+		h.obs.Log.Panic().Err(err).Msg("Unable to create prepared statement")
 	}
 
 	for _, l := range locations {
@@ -155,71 +158,71 @@ func (h Handler) SaveLocations(locations []TrackedLocation) {
 		// I think everything should probably get normalized+verified at instantiation.
 		normalLat, err := NormalizeLat(l.LatDeg)
 		if err != nil {
-			sentry.CaptureException(err)
-			h.log.Panic().Err(err).Msg("Unable to normalize latitude!")
+			h.obs.Sentry.CaptureException(err)
+			h.obs.Log.Panic().Err(err).Msg("Unable to normalize latitude!")
 		}
 		normalLon, err := NormalizeLon(l.LonDeg)
 		if err != nil {
-			sentry.CaptureException(err)
-			h.log.Panic().Err(err).Msg("Unable to normalize longitude!")
+			h.obs.Sentry.CaptureException(err)
+			h.obs.Log.Panic().Err(err).Msg("Unable to normalize longitude!")
 		}
 
-		timer := prometheus.NewTimer(insertLocationTime)
+		timer := prometheus.NewTimer(h.metrics.insertLocationTime)
 		exec, err := stmt.Exec(normalLat, normalLon)
 		timer.ObserveDuration()
 		if err != nil {
-			sentry.CaptureException(err)
+			h.obs.Sentry.CaptureException(err)
 			_ = tx.Rollback()
-			h.log.Panic().Err(err).Msgf("Unable to insert location %v", l)
+			h.obs.Log.Panic().Err(err).Msgf("Unable to insert location %v", l)
 		}
 		rowsAffected, err := exec.RowsAffected()
 		if err != nil {
-			sentry.CaptureException(err)
-			h.log.Error().Err(err).Msg("Unable to determine number of rows affected")
+			h.obs.Sentry.CaptureException(err)
+			h.obs.Log.Error().Err(err).Msg("Unable to determine number of rows affected")
 		} else if rowsAffected != int64(1) {
-			h.log.Panic().Msgf("Affected %d rows, expected 1", rowsAffected)
+			h.obs.Log.Panic().Msgf("Affected %d rows, expected 1", rowsAffected)
 		}
 	}
 
 	err = tx.Commit()
 	if err != nil {
-		sentry.CaptureException(err)
-		h.log.Panic().Err(err).Msg("Unable to commit transaction")
+		h.obs.Sentry.CaptureException(err)
+		h.obs.Log.Panic().Err(err).Msg("Unable to commit transaction")
 	}
 }
 
 // GetLocationCount returns the number of rows in tracked_location table
-func (h Handler) GetLocationCount() int {
+func (h *Handler) GetLocationCount() int {
 	h.panicIfNotOpen()
 
 	var count int
 	err := h.db.Get(&count, `SELECT count(*) from tracked_location`)
 	if err != nil {
-		sentry.CaptureException(err)
-		h.log.Panic().Stack().Err(err).Msg("Error getting tracked_location count")
+		h.obs.Sentry.CaptureException(err)
+		h.obs.Log.Panic().Stack().Err(err).Msg("Error getting tracked_location count")
 	}
 
 	return count
 }
 
 // GetDatapointCount returns the number of rows in datapoint table matching the given period
-func (h Handler) GetDatapointCount(start time.Time, end time.Time) int {
+func (h *Handler) GetDatapointCount(start time.Time, end time.Time) int {
 	h.panicIfNotOpen()
 
 	var count int
 	err := h.db.Get(&count, `SELECT count(*) from datapoint where start=$1 and end=$2`,
 		start.Format(time.RFC3339), end.Format(time.RFC3339))
 	if err != nil {
-		sentry.CaptureException(err)
-		h.log.Panic().Stack().Err(err).Msg("Error getting datapoint count")
+		h.obs.Sentry.CaptureException(err)
+		h.obs.Log.Panic().Stack().Err(err).Msg("Error getting datapoint count")
 	}
 
 	return count
 }
 
 // panicIfNotOpen does what it says
-func (h Handler) panicIfNotOpen() {
+func (h *Handler) panicIfNotOpen() {
 	if h.db == nil {
-		h.log.Panic().Stack().Msg("Must call OpenDB() before using this method")
+		h.obs.Log.Panic().Stack().Msg("Must call OpenDB() before using this method")
 	}
 }

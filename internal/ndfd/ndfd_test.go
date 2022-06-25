@@ -21,15 +21,15 @@ func FuzzSumValuesToMicron(f *testing.F) {
 		var values []string
 		fuzz.NewFromGoFuzz(rawValues).Fuzz(&values)
 		sum, err := sumValuesToMicron(values, units)
-    if err == nil {
-		  // how to confirm the results? seems like there are few cases I
-      // can confidently check without making the test as complicated
-      // as the function being tested.
-      if len(values) == 0 && sum != 0 {
-        // if no values, sum should always be zero
-        t.Errorf("Expected empty list to sum to 0, got %d", sum)
-      }
-    }
+		if err == nil {
+			// how to confirm the results? seems like there are few cases I
+			// can confidently check without making the test as complicated
+			// as the function being tested.
+			if len(values) == 0 && sum != 0 {
+				// if no values, sum should always be zero
+				t.Errorf("Expected empty list to sum to 0, got %d", sum)
+			}
+		}
 	})
 }
 
