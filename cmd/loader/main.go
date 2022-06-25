@@ -77,6 +77,7 @@ func main() {
 			}
 		}
 
+		// schedule healthchecks.io task if URL is set
 		url := strings.TrimSpace(os.Getenv("W2W_HEALTH_CHECK_URL"))
 		if url == "" {
 			obs.Log.Info().Msg("Not scheduling health check because no URL set")

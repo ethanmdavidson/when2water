@@ -33,7 +33,7 @@ func NewObserver(pretty bool, sentryDSN string) Observer {
 
 	hub := sentry.NewHub(nil, sentry.NewScope())
 	if sentryDSN == "" {
-		log.Info().Msg("not initializing sentry because W2W_SENTRY_DSN variable not set")
+		log.Info().Msg("Not initializing sentry because W2W_SENTRY_DSN variable not set")
 	} else {
 		err := sentry.Init(sentry.ClientOptions{
 			Dsn:              sentryDSN,
