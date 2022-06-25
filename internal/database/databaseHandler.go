@@ -51,12 +51,15 @@ func NewHandler(connection string, opts string, baseObserver observe.Observer) H
 	return h
 }
 
-// OpenDB opens a DB connection and creates the schema.
+// OpenDB opens a DB connection and creates the schema, or returns a previously opened connection.
 // The database connection is both attached to the handler and returned,
-// so you can use the connection directly or via helper functions on Handler
+// so you can use the connection directly or via helper functions on Handler.
+// Running the migrations on every new connection is wasteful, but saves me from needing
+// to integrate a separate migration tool.
 func (h *Handler) OpenDB() *sqlx.DB {
 	if h.db != nil {
-		h.obs.Log.Panic().Stack().Msg("Should only call OpenDB() once per handler")
+		h.obs.Log.Debug().Msg("Reusing existing connection")
+		return h.db
 	}
 	h.obs.Log.Debug().Msg("Opening connection")
 	h.db = sqlx.MustConnect("sqlite3", h.connection)
@@ -71,7 +74,7 @@ func (h *Handler) OpenDB() *sqlx.DB {
 // GetLocationPage returns a list of up to 100 TrackedLocation objects which need to have data
 // loaded for the given time period.
 func (h *Handler) GetLocationPage(minUnseenID int, start time.Time, end time.Time) []TrackedLocation {
-	h.panicIfNotOpen()
+	h.ensureOpen()
 	timer := prometheus.NewTimer(h.metrics.locationPageTime)
 	defer timer.ObserveDuration()
 	var locations []TrackedLocation
@@ -98,7 +101,7 @@ func (h *Handler) GetLocationPage(minUnseenID int, start time.Time, end time.Tim
 // Will roll back and panic if unable to save any datapoint (i.e. if any datapoint is unable
 // to be saved, none of the passed datapoints will be saved).
 func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
-	h.panicIfNotOpen()
+	h.ensureOpen()
 
 	tx := h.db.MustBegin()
 	//goland:noinspection SqlInsertValues due to false positive about id column not being set
@@ -141,7 +144,7 @@ func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
 // SaveLocations saves a slice of TrackedLocation to the db.
 // Will roll back and panic if any location can't be saved.
 func (h *Handler) SaveLocations(locations []TrackedLocation) {
-	h.panicIfNotOpen()
+	h.ensureOpen()
 
 	tx := h.db.MustBegin()
 	//goland:noinspection SqlInsertValues due to false positive about id column not being set
@@ -193,7 +196,7 @@ func (h *Handler) SaveLocations(locations []TrackedLocation) {
 
 // GetLocationCount returns the number of rows in tracked_location table
 func (h *Handler) GetLocationCount() int {
-	h.panicIfNotOpen()
+	h.ensureOpen()
 
 	var count int
 	err := h.db.Get(&count, `SELECT count(*) from tracked_location`)
@@ -207,7 +210,7 @@ func (h *Handler) GetLocationCount() int {
 
 // GetDatapointCount returns the number of rows in datapoint table matching the given period
 func (h *Handler) GetDatapointCount(start time.Time, end time.Time) int {
-	h.panicIfNotOpen()
+	h.ensureOpen()
 
 	var count int
 	err := h.db.Get(&count, `SELECT count(*) from datapoint where start=$1 and end=$2`,
@@ -220,9 +223,13 @@ func (h *Handler) GetDatapointCount(start time.Time, end time.Time) int {
 	return count
 }
 
-// panicIfNotOpen does what it says
-func (h *Handler) panicIfNotOpen() {
+// ensureOpen does what it says
+func (h *Handler) ensureOpen() {
 	if h.db == nil {
-		h.obs.Log.Panic().Stack().Msg("Must call OpenDB() before using this method")
+		h.OpenDB()
 	}
+}
+
+func (h *Handler) IsOpen() bool {
+	return h.db != nil
 }

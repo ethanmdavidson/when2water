@@ -104,31 +104,6 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 	}
 }
 
-func TestPanicIfNotOpened(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil {
-			t.Error("Handler did not panic")
-		}
-	}()
-
-	observer := observe.NewObserver(true, "")
-	handler := NewHandler(":memory:", "", observer)
-	handler.SaveLocations(testLocations)
-}
-
-func TestPanicIfOpenedTwice(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil {
-			t.Error("Handler did not panic")
-		}
-	}()
-
-	observer := observe.NewObserver(true, "")
-	handler := NewHandler(":memory:", "", observer)
-	handler.OpenDB()
-	handler.OpenDB()
-}
-
 func setupConnection() (Handler, *sqlx.DB) {
 	observer := observe.NewObserver(true, "")
 	handler := NewHandler(":memory:", "", observer)
