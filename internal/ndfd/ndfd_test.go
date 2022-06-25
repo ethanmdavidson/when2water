@@ -3,6 +3,8 @@ package ndfd
 import (
 	"encoding/xml"
 	"testing"
+
+	"github.com/google/gofuzz"
 )
 
 func TestParseResponse(t *testing.T) {
@@ -12,6 +14,18 @@ func TestParseResponse(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
+}
+
+func FuzzSumValuesToMicron(f *testing.F) {
+	f.Fuzz(func(t *testing.T, rawValues []byte, units string) {
+		var values []string
+		fuzz.NewFromGoFuzz(rawValues).Fuzz(&values)
+		sum, err := sumValuesToMicron(values, units)
+		if err == nil {
+			// how to confirm the results?
+			println(sum)
+		}
+	})
 }
 
 const exampleResponse = `

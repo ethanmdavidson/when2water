@@ -28,7 +28,8 @@ const (
 /** It currently has a rather vague purpose and will probably be refactored at
 some point, when its role and the application structure are more clear.
 Each Handler should correspond 1 to 1 with a database connection. If you need
-a new connection, create a new handler and call OpenDB(). Don't reuse handlers.
+a new connection, create a new handler and call OpenDB(). Don't reuse handlers
+after the connection has been closed.
 */
 type Handler struct {
 	log        zerolog.Logger

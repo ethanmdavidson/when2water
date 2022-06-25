@@ -2,6 +2,7 @@ package database
 
 import (
 	"testing"
+	"time"
 
 	"github.com/machinerychorus/when2water/internal/logging"
 )
@@ -35,6 +36,64 @@ func TestHandler_SaveDatapoints(t *testing.T) {
 	//needs more comprehensive testing
 }
 
+func TestHandler_GetLocationPage(t *testing.T) {
+	logger := logging.NewBaseLogger(true)
+	handler := NewHandler(":memory:", "", logger)
+	_ = handler.OpenDB()
+
+	handler.SaveLocations(testLocations)
+	handler.SaveDatapoints(testDatapoints)
+
+	// return empty page when datapoint with matching time period has already been collected
+	start, _ := time.Parse(time.RFC3339, "2022-03-25T00:00:00Z")
+	end, _ := time.Parse(time.RFC3339, "2022-03-26T00:00:00Z")
+	locations := handler.GetLocationPage(0, start, end)
+	if len(locations) != 0 {
+		t.Errorf("Expected 0 locations, got: %d", len(locations))
+	}
+
+	// return locations if existing datapoints were collected > 3 hours ago
+	start, _ = time.Parse(time.RFC3339, "2022-03-26T00:00:00Z")
+	end, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
+	locations = handler.GetLocationPage(0, start, end)
+	if len(locations) != 2 {
+		t.Errorf("Expected 2 locations for recollection, got: %d", len(locations))
+	}
+
+	// return locations if no datapoints have been collected
+	start, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
+	end, _ = time.Parse(time.RFC3339, "2022-03-28T00:00:00Z")
+	locations = handler.GetLocationPage(0, start, end)
+	if len(locations) != 2 {
+		t.Errorf("Expected 2 locations for new collection, got: %d", len(locations))
+	}
+}
+
+func TestPanicIfNotOpened(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Error("Handler did not panic")
+		}
+	}()
+
+	logger := logging.NewBaseLogger(true)
+	handler := NewHandler(":memory:", "", logger)
+	handler.SaveLocations(testLocations)
+}
+
+func TestPanicIfOpenedTwice(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Error("Handler did not panic")
+		}
+	}()
+
+	logger := logging.NewBaseLogger(true)
+	handler := NewHandler(":memory:", "", logger)
+	handler.OpenDB()
+	handler.OpenDB()
+}
+
 var testDatapoints = []Datapoint{
 	{
 		LocationID:   1,
@@ -42,14 +101,14 @@ var testDatapoints = []Datapoint{
 		End:          "2022-03-26T00:00:00Z",
 		PrecipMicron: 66,
 		EvapMicron:   1337,
-		Collected:    "2022-03-24T00:00:00Z",
+		Collected:    time.Now().Format(time.RFC3339),
 	}, {
 		LocationID:   2,
 		Start:        "2022-03-25T00:00:00Z",
 		End:          "2022-03-26T00:00:00Z",
 		PrecipMicron: 420,
 		EvapMicron:   58008,
-		Collected:    "2022-03-24T00:00:00Z",
+		Collected:    time.Now().Format(time.RFC3339),
 	}, {
 		LocationID:   1,
 		Start:        "2022-03-26T00:00:00Z",

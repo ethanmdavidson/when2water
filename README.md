@@ -69,11 +69,15 @@ local measurement will always be more accurate and effective
 
 ## Design Philosophy
 
-I'm trying to keep this as simple as possible, for several reasons:
+**Simplicity:** I'm trying to keep this as simple as possible, for several reasons:
 
 1) Constraints breed creativity
 2) Complexity is evil
 3) The budget is 0$
+
+**Fun:** This is a personal project, so I'm not trying to meet any deadlines or SLAs.
+I may use technologies and/or designs which are suboptimal, just because I want to
+try them out. There is no higher goal than happiness.
 
 ## Architecture
 
