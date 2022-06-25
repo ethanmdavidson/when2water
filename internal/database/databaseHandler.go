@@ -5,6 +5,7 @@ package database
 import (
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/jmoiron/sqlx"
 	"github.com/machinerychorus/when2water/internal/logging"
 	_ "github.com/mattn/go-sqlite3"
@@ -83,6 +84,7 @@ func (h Handler) GetLocationPage(minUnseenID int, start time.Time, end time.Time
 					 order by t.id limit 100`,
 		start.Format(time.RFC3339), end.Format(time.RFC3339), minUnseenID)
 	if err != nil {
+		sentry.CaptureException(err)
 		h.log.Panic().Stack().Err(err).Msgf("Error while selecting page after %d", minUnseenID)
 	}
 	return locations
@@ -105,6 +107,7 @@ func (h Handler) SaveDatapoints(datapoints []Datapoint) {
 				WHERE collected is null or collected < excluded.collected`)
 
 	if err != nil {
+		sentry.CaptureException(err)
 		h.log.Panic().Err(err).Msg("Unable to create prepared statement")
 	}
 
@@ -118,6 +121,7 @@ func (h Handler) SaveDatapoints(datapoints []Datapoint) {
 		}
 		rowsAffected, err := exec.RowsAffected()
 		if err != nil {
+			sentry.CaptureException(err)
 			h.log.Error().Err(err).Msg("Unable to determine number of rows affected")
 		} else if rowsAffected != int64(1) {
 			h.log.Warn().Msgf("Affected %d rows, expected 1. Was probably a duplicate.", rowsAffected)
@@ -126,6 +130,7 @@ func (h Handler) SaveDatapoints(datapoints []Datapoint) {
 
 	err = tx.Commit()
 	if err != nil {
+		sentry.CaptureException(err)
 		h.log.Panic().Err(err).Msg("Unable to commit transaction")
 	}
 }
@@ -140,6 +145,7 @@ func (h Handler) SaveLocations(locations []TrackedLocation) {
 	stmt, err := tx.Prepare(`INSERT INTO tracked_location (lat_dd, lon_dd) values (?, ?)`)
 
 	if err != nil {
+		sentry.CaptureException(err)
 		h.log.Panic().Err(err).Msg("Unable to create prepared statement")
 	}
 
@@ -149,10 +155,12 @@ func (h Handler) SaveLocations(locations []TrackedLocation) {
 		// I think everything should probably get normalized+verified at instantiation.
 		normalLat, err := NormalizeLat(l.LatDeg)
 		if err != nil {
+			sentry.CaptureException(err)
 			h.log.Panic().Err(err).Msg("Unable to normalize latitude!")
 		}
 		normalLon, err := NormalizeLon(l.LonDeg)
 		if err != nil {
+			sentry.CaptureException(err)
 			h.log.Panic().Err(err).Msg("Unable to normalize longitude!")
 		}
 
@@ -160,11 +168,13 @@ func (h Handler) SaveLocations(locations []TrackedLocation) {
 		exec, err := stmt.Exec(normalLat, normalLon)
 		timer.ObserveDuration()
 		if err != nil {
+			sentry.CaptureException(err)
 			_ = tx.Rollback()
 			h.log.Panic().Err(err).Msgf("Unable to insert location %v", l)
 		}
 		rowsAffected, err := exec.RowsAffected()
 		if err != nil {
+			sentry.CaptureException(err)
 			h.log.Error().Err(err).Msg("Unable to determine number of rows affected")
 		} else if rowsAffected != int64(1) {
 			h.log.Panic().Msgf("Affected %d rows, expected 1", rowsAffected)
@@ -173,10 +183,41 @@ func (h Handler) SaveLocations(locations []TrackedLocation) {
 
 	err = tx.Commit()
 	if err != nil {
+		sentry.CaptureException(err)
 		h.log.Panic().Err(err).Msg("Unable to commit transaction")
 	}
 }
 
+// GetLocationCount returns the number of rows in tracked_location table
+func (h Handler) GetLocationCount() int {
+	h.panicIfNotOpen()
+
+	var count int
+	err := h.db.Get(&count, `SELECT count(*) from tracked_location`)
+	if err != nil {
+		sentry.CaptureException(err)
+		h.log.Panic().Stack().Err(err).Msg("Error getting tracked_location count")
+	}
+
+	return count
+}
+
+// GetDatapointCount returns the number of rows in datapoint table matching the given period
+func (h Handler) GetDatapointCount(start time.Time, end time.Time) int {
+	h.panicIfNotOpen()
+
+	var count int
+	err := h.db.Get(&count, `SELECT count(*) from datapoint where start=$1 and end=$2`,
+		start.Format(time.RFC3339), end.Format(time.RFC3339))
+	if err != nil {
+		sentry.CaptureException(err)
+		h.log.Panic().Stack().Err(err).Msg("Error getting datapoint count")
+	}
+
+	return count
+}
+
+// panicIfNotOpen does what it says
 func (h Handler) panicIfNotOpen() {
 	if h.db == nil {
 		h.log.Panic().Stack().Msg("Must call OpenDB() before using this method")

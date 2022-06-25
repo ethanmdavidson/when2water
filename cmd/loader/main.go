@@ -79,7 +79,17 @@ func main() {
 			}
 		}
 
-		loadDataForTomorrow(log, api, handler)
+		url := strings.TrimSpace(os.Getenv("W2W_HEALTH_CHECK_URL"))
+		if url == "" {
+			log.Info().Msg("Not scheduling health check because no URL set")
+		} else {
+			log.Info().Msgf("Scheduling health check with url '%s'", url)
+			_, err = scheduler.Every(12).Hours().Do(func() { healthCheck(url, log, handler) })
+			if err != nil {
+				sentry.CaptureException(err)
+				log.Fatal().Err(err).Msg("Error scheduling health check")
+			}
+		}
 
 		//may need a sigterm handler to gracefully shut down
 		scheduler.StartBlocking()
@@ -157,4 +167,52 @@ func initSentry(log zerolog.Logger) {
 	if err != nil {
 		log.Fatal().Err(err).Msg("Unable to initialize sentry")
 	}
+}
+
+// healthCheck will ping a URL if today's datapoints were successfully collected.
+// It will append /fail to the URL if no datapoints were collected.
+// This is designed to work with https://healthchecks.io/ but should be easy
+// to set up your own monitor service if desired.
+// The health check is separate from the data collection function because
+// I felt like that would provide a more robust check.
+func healthCheck(url string, log zerolog.Logger, handler database.Handler) {
+	// check that today's data was successfully collected
+	today := time.Now()
+	start := time.Date(today.Year(), today.Month(), today.Day(),
+		0, 0, 0, 0, time.UTC)
+	end := time.Date(today.Year(), today.Month(), today.Day(),
+		24, 0, 0, 0, time.UTC)
+	log = log.With().Time("start", start).Time("end", end).Logger()
+	log.Debug().Msgf("Starting health check to %s", url)
+	//numLocations := handler.GetLocationCount()
+	numDatapoints := handler.GetDatapointCount(start, end)
+	// can't count on numLocations==numDatapoints, since we won't have
+	// datapoints for any locations we just started tracking.
+	// For now, just assume we're fine if there are any datapoints.
+	// Can fine-tune this later
+	if numDatapoints <= 0 {
+		log.Warn().Msg("No datapoints for this period")
+		url = url + "/fail"
+	}
+
+	client := http.Client{Timeout: time.Second * 15}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		log.Error().Err(err).Msg("Unable to create health check request")
+		sentry.CaptureException(err)
+		return
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		log.Error().Err(err).Msg("health check request failed")
+		sentry.CaptureException(err)
+		return
+	}
+	if res.StatusCode != 200 {
+		msg := fmt.Sprintf("health check response code %d", res.StatusCode)
+		log.Error().Msg(msg)
+		sentry.CaptureMessage(msg)
+		return
+	}
+	log.Info().Msg("health check passed")
 }

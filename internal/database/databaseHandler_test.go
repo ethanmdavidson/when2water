@@ -4,13 +4,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/machinerychorus/when2water/internal/logging"
 )
 
 func TestDatabaseInitialization(*testing.T) {
-	logger := logging.NewBaseLogger(true)
-	handler := NewHandler(":memory:", "", logger)
-	conn := handler.OpenDB()
+	_, conn := setupConnection()
 
 	//verify that all required tables got created
 	conn.MustExec("select * from datapoint")
@@ -18,10 +17,7 @@ func TestDatabaseInitialization(*testing.T) {
 }
 
 func TestHandler_SaveDatapoints(t *testing.T) {
-	logger := logging.NewBaseLogger(true)
-	handler := NewHandler(":memory:", "", logger)
-	conn := handler.OpenDB()
-
+	handler, conn := setupConnection()
 	handler.SaveLocations(testLocations)
 	handler.SaveDatapoints(testDatapoints)
 
@@ -30,17 +26,14 @@ func TestHandler_SaveDatapoints(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	if count != 4 {
-		t.Errorf("Expected 4 datapoints in db, was %d", count)
+	if count != len(testDatapoints)-1 { // 1 duplicate datapoint
+		t.Errorf("Expected %d datapoints in db, was %d", len(testDatapoints)-1, count)
 	}
 	//needs more comprehensive testing
 }
 
 func TestHandler_GetLocationPage(t *testing.T) {
-	logger := logging.NewBaseLogger(true)
-	handler := NewHandler(":memory:", "", logger)
-	_ = handler.OpenDB()
-
+	handler, _ := setupConnection()
 	handler.SaveLocations(testLocations)
 	handler.SaveDatapoints(testDatapoints)
 
@@ -56,16 +49,58 @@ func TestHandler_GetLocationPage(t *testing.T) {
 	start, _ = time.Parse(time.RFC3339, "2022-03-26T00:00:00Z")
 	end, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
 	locations = handler.GetLocationPage(0, start, end)
-	if len(locations) != 2 {
-		t.Errorf("Expected 2 locations for recollection, got: %d", len(locations))
+	if len(locations) != len(testLocations) {
+		t.Errorf("Expected %d locations for recollection, got: %d", len(testLocations), len(locations))
 	}
 
 	// return locations if no datapoints have been collected
 	start, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
 	end, _ = time.Parse(time.RFC3339, "2022-03-28T00:00:00Z")
 	locations = handler.GetLocationPage(0, start, end)
-	if len(locations) != 2 {
-		t.Errorf("Expected 2 locations for new collection, got: %d", len(locations))
+	if len(locations) != len(testLocations) {
+		t.Errorf("Expected %d locations for new collection, got: %d", len(testLocations), len(locations))
+	}
+}
+
+func TestHandler_GetLocationCount(t *testing.T) {
+	handler, _ := setupConnection()
+
+	count := handler.GetLocationCount()
+	if count != 0 {
+		t.Errorf("Expected location count to be 0, was %d", count)
+	}
+
+	handler.SaveLocations(testLocations)
+
+	count = handler.GetLocationCount()
+	if count != len(testLocations) {
+		t.Errorf("Expected location count to be %d, was %d", len(testLocations), count)
+	}
+}
+
+func TestHandler_GetDatapointCount(t *testing.T) {
+	handler, _ := setupConnection()
+
+	start, _ := time.Parse(time.RFC3339, "2022-03-26T00:00:00Z")
+	end, _ := time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
+	count := handler.GetDatapointCount(start, end)
+	if count != 0 {
+		t.Errorf("Expected location count to be 0, was %d", count)
+	}
+
+	handler.SaveLocations(testLocations)
+	handler.SaveDatapoints(testDatapoints)
+
+	count = handler.GetDatapointCount(start, end)
+	if count != 2 {
+		t.Errorf("Expected location count to be 2, was %d", count)
+	}
+
+	start, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
+	end, _ = time.Parse(time.RFC3339, "2022-03-28T00:00:00Z")
+	count = handler.GetDatapointCount(start, end)
+	if count != 0 {
+		t.Errorf("Expected location count to be 0, was %d", count)
 	}
 }
 
@@ -92,6 +127,12 @@ func TestPanicIfOpenedTwice(t *testing.T) {
 	handler := NewHandler(":memory:", "", logger)
 	handler.OpenDB()
 	handler.OpenDB()
+}
+
+func setupConnection() (Handler, *sqlx.DB) {
+	logger := logging.NewBaseLogger(true)
+	handler := NewHandler(":memory:", "", logger)
+	return handler, handler.OpenDB()
 }
 
 var testDatapoints = []Datapoint{
