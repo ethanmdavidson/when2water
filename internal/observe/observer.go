@@ -13,6 +13,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/rs/zerolog"
 )
 
@@ -31,6 +32,11 @@ func NewObserver(pretty bool, sentryDSN string) *Observer {
 		log = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
 	}
 
+	prom := prometheus.NewRegistry()
+	prom.MustRegister(
+		collectors.NewGoCollector(collectors.WithGoCollections(collectors.GoRuntimeMetricsCollection)),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+
 	hub := sentry.NewHub(nil, sentry.NewScope())
 	if sentryDSN == "" {
 		log.Info().Msg("Not initializing sentry because W2W_SENTRY_DSN variable not set")
@@ -48,7 +54,7 @@ func NewObserver(pretty bool, sentryDSN string) *Observer {
 
 	return &Observer{
 		Log:    log,
-		Prom:   prometheus.NewRegistry(),
+		Prom:   prom,
 		Sentry: hub,
 	}
 }

@@ -83,7 +83,7 @@ func main() {
 			obs.Log.Info().Msg("Not scheduling health check because no URL set")
 		} else {
 			obs.Log.Info().Msgf("Scheduling health check with url '%s'", url)
-			_, err = scheduler.Every(12).Hours().Do(func() { healthCheck(url, obs, *handler) })
+			_, err = scheduler.Every(12).Hours().Do(func() { healthCheck(url, obs, handler) })
 			if err != nil {
 				obs.Sentry.CaptureException(err)
 				obs.Log.Fatal().Err(err).Msg("Error scheduling health check")
@@ -158,7 +158,7 @@ func prometheusServer(obs *observe.Observer) {
 // to set up your own monitor service if desired.
 // The health check is separate from the data collection function because
 // I felt like that would provide a more robust check.
-func healthCheck(url string, obs *observe.Observer, handler database.Handler) {
+func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 	// check that today's data was successfully collected
 	today := time.Now()
 	start := time.Date(today.Year(), today.Month(), today.Day(),

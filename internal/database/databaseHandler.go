@@ -9,6 +9,7 @@ import (
 	"github.com/machinerychorus/when2water/internal/observe"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 )
 
 const (
@@ -63,6 +64,7 @@ func (h *Handler) OpenDB() *sqlx.DB {
 	}
 	h.obs.Log.Debug().Msg("Opening connection")
 	h.db = sqlx.MustConnect("sqlite3", h.connection)
+	h.obs.Prom.MustRegister(collectors.NewDBStatsCollector(h.db.DB, "when2water"))
 
 	h.obs.Log.Debug().Msg("Running migrations")
 	h.db.MustExec(trackedLocationSchema)

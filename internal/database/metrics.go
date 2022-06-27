@@ -73,12 +73,13 @@ func (h *Handler) initMetrics() metrics {
 			return result
 		}),
 	}
-	h.obs.Prom.MustRegister(result.locationPageTime)
-	h.obs.Prom.MustRegister(result.insertDatapointTime)
-	h.obs.Prom.MustRegister(result.insertLocationTime)
-	h.obs.Prom.MustRegister(result.pageCount)
-	h.obs.Prom.MustRegister(result.pageSize)
-	h.obs.Prom.MustRegister(result.cacheSize)
+	h.obs.Prom.MustRegister(
+		result.locationPageTime,
+		result.insertDatapointTime,
+		result.insertLocationTime,
+		result.pageCount,
+		result.pageSize,
+		result.cacheSize)
 
 	return result
 }
