@@ -40,7 +40,7 @@ type Handler struct {
 // NewHandler creates a new Handler for the given connection.
 // connection must be a connection string.
 // opts must be a string of url-encoded options beginning with '&'.
-func NewHandler(connection string, opts string, baseObserver observe.Observer) Handler {
+func NewHandler(connection string, opts string, baseObserver observe.Observer) *Handler {
 	h := Handler{
 		obs:        baseObserver.SubObserver("db"),
 		metrics:    metrics{},
@@ -48,7 +48,7 @@ func NewHandler(connection string, opts string, baseObserver observe.Observer) H
 	}
 	h.metrics = h.initMetrics()
 
-	return h
+	return &h
 }
 
 // OpenDB opens a DB connection and creates the schema, or returns a previously opened connection.

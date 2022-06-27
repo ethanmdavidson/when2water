@@ -104,7 +104,7 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 	}
 }
 
-func setupConnection() (Handler, *sqlx.DB) {
+func setupConnection() (*Handler, *sqlx.DB) {
 	observer := observe.NewObserver(true, "")
 	handler := NewHandler(":memory:", "", observer)
 	return handler, handler.OpenDB()

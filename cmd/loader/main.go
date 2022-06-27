@@ -83,7 +83,7 @@ func main() {
 			obs.Log.Info().Msg("Not scheduling health check because no URL set")
 		} else {
 			obs.Log.Info().Msgf("Scheduling health check with url '%s'", url)
-			_, err = scheduler.Every(12).Hours().Do(func() { healthCheck(url, obs, handler) })
+			_, err = scheduler.Every(12).Hours().Do(func() { healthCheck(url, obs, *handler) })
 			if err != nil {
 				obs.Sentry.CaptureException(err)
 				obs.Log.Fatal().Err(err).Msg("Error scheduling health check")
@@ -95,7 +95,7 @@ func main() {
 	}
 }
 
-func loadDataForTomorrow(obs observe.Observer, api ndfd.API, handler database.Handler) {
+func loadDataForTomorrow(obs observe.Observer, api *ndfd.API, handler *database.Handler) {
 	// query NDFD API for tomorrow's data
 	tomorrow := time.Now().Add(24 * time.Hour)
 	start := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(),

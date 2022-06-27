@@ -26,10 +26,10 @@ type API struct {
 	client  http.Client
 }
 
-func NewNDFDApi(baseObserver observe.Observer) API {
+func NewNDFDApi(baseObserver observe.Observer) *API {
 	subObs := baseObserver.SubObserver("ndfd")
 	metrics := initMetrics(subObs)
-	return API{
+	return &API{
 		obs:     subObs,
 		metrics: metrics,
 		// very high timeout because NDFD api can be slow with large requests

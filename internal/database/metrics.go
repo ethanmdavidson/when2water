@@ -39,7 +39,10 @@ func (h *Handler) initMetrics() metrics {
 		}, func() float64 {
 			result := 0.0
 			if h != nil && h.db != nil {
-				h.db.Get(&result, `pragma page_count`)
+				err := h.db.Get(&result, `pragma page_count`)
+				if err != nil {
+					h.obs.ReportError(err, "Could not get page_size metric")
+				}
 			}
 			return result
 		}),
@@ -49,7 +52,10 @@ func (h *Handler) initMetrics() metrics {
 		}, func() float64 {
 			result := 0.0
 			if h != nil && h.db != nil {
-				h.db.Get(&result, `pragma page_size`)
+				err := h.db.Get(&result, `pragma page_size`)
+				if err != nil {
+					h.obs.ReportError(err, "Could not get page_size metric")
+				}
 			}
 			return result
 		}),
@@ -59,7 +65,10 @@ func (h *Handler) initMetrics() metrics {
 		}, func() float64 {
 			result := 0.0
 			if h != nil && h.db != nil {
-				h.db.Get(&result, `pragma cache_size`)
+				err := h.db.Get(&result, `pragma cache_size`)
+				if err != nil {
+					h.obs.ReportError(err, "Could not get page_size metric")
+				}
 			}
 			return result
 		}),
