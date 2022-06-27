@@ -31,7 +31,7 @@ a new connection, create a new handler and call OpenDB(). Don't reuse handlers
 after the connection has been closed.
 */
 type Handler struct {
-	obs        observe.Observer
+	obs        *observe.Observer
 	metrics    metrics
 	connection string
 	db         *sqlx.DB
@@ -40,7 +40,7 @@ type Handler struct {
 // NewHandler creates a new Handler for the given connection.
 // connection must be a connection string.
 // opts must be a string of url-encoded options beginning with '&'.
-func NewHandler(connection string, opts string, baseObserver observe.Observer) *Handler {
+func NewHandler(connection string, opts string, baseObserver *observe.Observer) *Handler {
 	h := Handler{
 		obs:        baseObserver.SubObserver("db"),
 		metrics:    metrics{},

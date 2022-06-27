@@ -11,7 +11,7 @@ type metrics struct {
 	responseSize prometheus.Summary
 }
 
-func initMetrics(obs observe.Observer) metrics {
+func initMetrics(obs *observe.Observer) metrics {
 	result := metrics{
 		latency: promauto.NewSummary(prometheus.SummaryOpts{
 			Name:       "ndfd_latency",

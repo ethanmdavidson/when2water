@@ -25,7 +25,7 @@ type Observer struct {
 
 // NewObserver creates a new Observer with our default
 // settings. If pretty, uses the zerolog.ConsoleWriter
-func NewObserver(pretty bool, sentryDSN string) Observer {
+func NewObserver(pretty bool, sentryDSN string) *Observer {
 	log := zerolog.New(os.Stderr).With().Timestamp().Logger()
 	if pretty {
 		log = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
@@ -46,7 +46,7 @@ func NewObserver(pretty bool, sentryDSN string) Observer {
 		hub = sentry.CurrentHub()
 	}
 
-	return Observer{
+	return &Observer{
 		Log:    log,
 		Prom:   prometheus.NewRegistry(),
 		Sentry: hub,
@@ -58,7 +58,7 @@ func NewObserver(pretty bool, sentryDSN string) Observer {
 // the given packageName is not empty, and clones the sentry hub (because
 // hubs are not completely thread-safe). Not sure how good this method is,
 // it kinda seems like it's doing too many things at once.
-func (o *Observer) SubObserver(packageName string) Observer {
+func (o *Observer) SubObserver(packageName string) *Observer {
 	newObs := Observer{
 		Log:    o.Log,
 		Prom:   o.Prom,
@@ -67,5 +67,5 @@ func (o *Observer) SubObserver(packageName string) Observer {
 	if packageName != "" {
 		newObs.Log = o.Log.With().Str("pkg", packageName).Logger()
 	}
-	return newObs
+	return &newObs
 }

@@ -95,7 +95,7 @@ func main() {
 	}
 }
 
-func loadDataForTomorrow(obs observe.Observer, api *ndfd.API, handler *database.Handler) {
+func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database.Handler) {
 	// query NDFD API for tomorrow's data
 	tomorrow := time.Now().Add(24 * time.Hour)
 	start := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(),
@@ -140,7 +140,7 @@ func loadDataForTomorrow(obs observe.Observer, api *ndfd.API, handler *database.
 // prometheusServer runs a basic webserver for serving prometheus metrics.
 // It will only have one endpoint (/metrics). This function blocks until
 // the server encounters an error.
-func prometheusServer(obs observe.Observer) {
+func prometheusServer(obs *observe.Observer) {
 	obs.Log.Info().Msg("Starting prometheus server on port 4444")
 	http.Handle("/metrics", promhttp.HandlerFor(obs.Prom, promhttp.HandlerOpts{
 		EnableOpenMetrics: true,
@@ -158,7 +158,7 @@ func prometheusServer(obs observe.Observer) {
 // to set up your own monitor service if desired.
 // The health check is separate from the data collection function because
 // I felt like that would provide a more robust check.
-func healthCheck(url string, obs observe.Observer, handler database.Handler) {
+func healthCheck(url string, obs *observe.Observer, handler database.Handler) {
 	// check that today's data was successfully collected
 	today := time.Now()
 	start := time.Date(today.Year(), today.Month(), today.Day(),

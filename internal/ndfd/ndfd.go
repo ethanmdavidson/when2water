@@ -21,12 +21,12 @@ const domain = "digital.mdl.nws.noaa.gov"
 const baseURL = "https://" + domain + "/xml/sample_products/browser_interface/ndfdXMLclient.php"
 
 type API struct {
-	obs     observe.Observer
+	obs     *observe.Observer
 	metrics metrics
 	client  http.Client
 }
 
-func NewNDFDApi(baseObserver observe.Observer) *API {
+func NewNDFDApi(baseObserver *observe.Observer) *API {
 	subObs := baseObserver.SubObserver("ndfd")
 	metrics := initMetrics(subObs)
 	return &API{
