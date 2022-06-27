@@ -12,7 +12,7 @@ type metrics struct {
 }
 
 func initMetrics(obs observe.Observer) metrics {
-	return metrics{
+	result := metrics{
 		latency: promauto.NewSummary(prometheus.SummaryOpts{
 			Name:       "ndfd_latency",
 			Help:       "A summary of NDFD API request latency in seconds",
@@ -24,4 +24,7 @@ func initMetrics(obs observe.Observer) metrics {
 			Objectives: map[float64]float64{0.5: 0.05, 0.9: 0.01, 0.99: 0.001},
 		}),
 	}
+	obs.Prom.MustRegister(result.latency)
+	obs.Prom.MustRegister(result.responseSize)
+	return result
 }

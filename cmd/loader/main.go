@@ -142,7 +142,9 @@ func loadDataForTomorrow(obs observe.Observer, api ndfd.API, handler database.Ha
 // the server encounters an error.
 func prometheusServer(obs observe.Observer) {
 	obs.Log.Info().Msg("Starting prometheus server on port 4444")
-	http.Handle("/metrics", promhttp.Handler())
+	http.Handle("/metrics", promhttp.HandlerFor(obs.Prom, promhttp.HandlerOpts{
+		EnableOpenMetrics: true,
+	}))
 	err := http.ListenAndServe(":4444", nil)
 	if err != nil {
 		obs.Log.Error().Err(err).Msg("Prometheus server has crashed")
