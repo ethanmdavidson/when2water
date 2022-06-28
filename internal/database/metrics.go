@@ -16,7 +16,7 @@ type metrics struct {
 	cacheSize prometheus.GaugeFunc
 }
 
-func (h *Handler) initMetrics() metrics {
+func (h *Handler) initMetrics() *metrics {
 	result := metrics{
 		locationPageTime: prometheus.NewSummary(prometheus.SummaryOpts{
 			Name:       "db_location_page_time",
@@ -81,5 +81,5 @@ func (h *Handler) initMetrics() metrics {
 		result.pageSize,
 		result.cacheSize)
 
-	return result
+	return &result
 }

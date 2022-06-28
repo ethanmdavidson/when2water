@@ -20,8 +20,11 @@ const (
 	expense of speed.
 	*/
 	DefaultOpts = "?_foreign_keys=on" +
+		//not sure if WAL is really advantageous. This was originally enabled because I was planning on using litestream,
+		// which I think requires WAL? however, as the design takes shape I'm seeing less reason to use WAL
 		"&_journal=WAL" +
-		"&_sync=FULL"
+		"&_sync=FULL" + // provides extra durability, at the expense of write performance
+		"&_cache_size=1000" // much larger than (currently) necessary, but still a very reasonable amount of memory (4MB)
 )
 
 // Handler is a helper for working with the database.
@@ -33,7 +36,7 @@ after the connection has been closed.
 */
 type Handler struct {
 	obs        *observe.Observer
-	metrics    metrics
+	metrics    *metrics
 	connection string
 	db         *sqlx.DB
 }
@@ -44,7 +47,7 @@ type Handler struct {
 func NewHandler(connection string, opts string, baseObserver *observe.Observer) *Handler {
 	h := Handler{
 		obs:        baseObserver.SubObserver("db"),
-		metrics:    metrics{},
+		metrics:    &metrics{},
 		connection: connection + DefaultOpts + opts,
 	}
 	h.metrics = h.initMetrics()

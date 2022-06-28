@@ -59,7 +59,8 @@ func main() {
 		// loadDataForTomorrow is run twice per day: at 10pm to get the best possible forecast for the
 		// next day, and at 11am to have some data in case 10pm run fails for some reason. Minutes after
 		// the hour were chosen semi-randomly, to be nice to their api.
-		_, err := scheduler.Every(1).Day().At("22:22").At("11:11").Do(
+		// 10pm est is 2am utc, and 11am est is 3pm utc
+		_, err := scheduler.Every(1).Day().At("02:22").At("15:11").Do(
 			func() { loadDataForTomorrow(obs, api, handler) })
 		if err != nil {
 			obs.Sentry.CaptureException(err)

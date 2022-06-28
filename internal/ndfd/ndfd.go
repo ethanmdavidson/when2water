@@ -22,8 +22,8 @@ const baseURL = "https://" + domain + "/xml/sample_products/browser_interface/nd
 
 type API struct {
 	obs     *observe.Observer
-	metrics metrics
-	client  http.Client
+	metrics *metrics
+	client  *http.Client
 }
 
 func NewNDFDApi(baseObserver *observe.Observer) *API {
@@ -33,7 +33,7 @@ func NewNDFDApi(baseObserver *observe.Observer) *API {
 		obs:     subObs,
 		metrics: metrics,
 		// very high timeout because NDFD api can be slow with large requests
-		client: http.Client{Timeout: time.Second * 30},
+		client: &http.Client{Timeout: time.Second * 30},
 	}
 }
 
