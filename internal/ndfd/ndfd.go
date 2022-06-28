@@ -5,7 +5,7 @@ package ndfd
 import (
 	"encoding/xml"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -37,12 +37,19 @@ func NewNDFDApi(baseObserver *observe.Observer) *API {
 	}
 }
 
+// GetDatapointsMultipleLocations will query the NDFD API and parse the response into 
+// database.Datapoint objects. The datapoint slice will never be nil, even in case
+// of an error, but it may be empty. An error slice is also returned which will
+// never be nil, but may be empty. 
+// You are not guaranteed to get a datapoint for each location. You are also
+// not guaranteed to get an error for each location.
 func (a *API) GetDatapointsMultipleLocations(
-	locations []database.TrackedLocation, periodStart time.Time, periodEnd time.Time) ([]database.Datapoint, error) {
+	locations []database.TrackedLocation, periodStart time.Time, periodEnd time.Time) ([]database.Datapoint, []error) {
 
 	var results []database.Datapoint
+	var errors []error
 	if len(locations) <= 0 {
-		return results, nil
+		return results, errors
 	}
 
 	listLatLon := make([]string, len(locations))
@@ -65,7 +72,8 @@ func (a *API) GetDatapointsMultipleLocations(
 	req, err := http.NewRequest(http.MethodGet, baseURL, nil)
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to create request")
-		return results, err
+		errors = append(errors, err)
+		return results, errors
 	}
 
 	req.Header.Set("User-Agent", "when2water/0.1 (machinerychorus@gmail.com)")
@@ -88,20 +96,24 @@ func (a *API) GetDatapointsMultipleLocations(
 	timer.ObserveDuration()
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to get response")
-		return results, err
+		errors = append(errors, err)
+		return results, errors
 	}
 	if res.StatusCode != 200 {
 		err := fmt.Errorf("got non-200 response: %s", res.Status)
 		log.Error().Err(err).Msg("Bad response from NDFD")
-		return results, err
+		errors = append(errors, err)
+		return results, errors
 	}
 
-	bodyRaw, err := ioutil.ReadAll(res.Body)
+	defer res.Body.Close()
+	bodyRaw, err := io.ReadAll(res.Body)
 	a.metrics.responseSize.Observe(float64(len(bodyRaw)))
 
 	if err != nil {
 		log.Error().Err(err).Msg("unable to read body")
-		return results, err
+		errors = append(errors, err)
+		return results, errors
 	}
 	// for most problems, NDFD will respond with 200 status and an error in the body :\
 	prefixDataLen := 1024
@@ -114,7 +126,8 @@ func (a *API) GetDatapointsMultipleLocations(
 	if strings.HasPrefix(bodyStart, "<error>") {
 		err := fmt.Errorf("error response from ndfd: %s", bodyStart)
 		log.Error().Err(err).Msg("NDFD appears to have signaled an error")
-		return results, err
+		errors = append(errors, err)
+		return results, errors
 	}
 
 	// parse XML
@@ -122,7 +135,8 @@ func (a *API) GetDatapointsMultipleLocations(
 	err = xml.Unmarshal(bodyRaw, &parsedResponse)
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to parse body")
-		return results, err
+		errors = append(errors, err)
+		return results, errors
 	}
 	for _, location := range locations {
 		//sum the values and create a new datapoint
@@ -134,11 +148,10 @@ func (a *API) GetDatapointsMultipleLocations(
 			}
 		}
 		if locationKey == "" {
-			msg := fmt.Sprintf("Unable to find location key for %v", location)
-			a.obs.Sentry.CaptureMessage(msg)
-			log.Panic().Msg(msg) // should this really be a panic?
-			// all the panics in this section seem like lazy and inelegant
-			// error handling. This should probably be refactored.
+			err := fmt.Errorf("unable to find location key for %v", location)
+			a.obs.ReportError(err, "Skipping location")
+			errors = append(errors, err)
+			continue
 		}
 
 		var params *Parameters
@@ -149,26 +162,29 @@ func (a *API) GetDatapointsMultipleLocations(
 			}
 		}
 		if params == nil {
-			msg := fmt.Sprintf("Unable to find parameters for location key %s", locationKey)
-			a.obs.Sentry.CaptureMessage(msg)
-			log.Panic().Msg(msg)
+			err := fmt.Errorf("unable to find parameters for location key %s", locationKey)
+			a.obs.ReportError(err, "Skipping location")
+			errors = append(errors, err)
+			continue
 		}
-		//lint:ignore SA5011 params can't be nil because of log.Panic() above
+		
 		precip, err := sumValuesToMicron(params.Precipitation.Values, params.Precipitation.Units)
 		if err != nil {
-			a.obs.Sentry.CaptureException(err)
-			log.Panic().Err(err).Msg("Unable to sum precipitation values")
+			a.obs.ReportError(err, "Unable to sum precipitation values")
+			errors = append(errors, err)
+			continue
 		}
-		//lint:ignore SA5011 params can't be nil because of log.Panic() above
 		evap, err := sumValuesToMicron(params.Evapotranspiration.Values, params.Evapotranspiration.Units)
 		if err != nil {
-			a.obs.Sentry.CaptureException(err)
-			log.Panic().Err(err).Msg("Unable to sum evapotranspiration values")
+			a.obs.ReportError(err, "Unable to sum evapotranspiration values")
+			errors = append(errors, err)
+			continue
 		}
 		collectedTime, err := time.Parse(time.RFC3339, parsedResponse.Head.Product.CreationDate)
 		if err != nil {
-			a.obs.Sentry.CaptureException(err)
-			log.Panic().Err(err).Msg("Product creation date wasn't in expected format")
+			a.obs.ReportError(err, "Product creation date wasn't in expected format")
+			errors = append(errors, err)
+			continue
 		}
 		// we aren't currently using/checking the returned start-valid-time
 		// and end-valid-time values, we're just trusting that the api
@@ -188,40 +204,41 @@ func (a *API) GetDatapointsMultipleLocations(
 	return results, nil
 }
 
-//sumValuesToMicron will parse the given values as float64, apply an
+// sumValuesToMicron will parse the given values as float64, apply an
 // adjustment to convert from given units to microns, and return
 // the integer sum of the adjusted values.
-// Values that cannot be parsed to float64 will be ignored.
-// Panics if unknown units are passed.
+// If any value cannot be parsed to float64, we return 0 (i.e. no partial results)
 func sumValuesToMicron(values []string, units string) (int, error) {
 	units = strings.TrimSpace(units)
 	units = strings.ToLower(units)
+	var conversionFactor float64
+	switch units {
+	case "meters":
+		conversionFactor = 1e9
+	case "centimeters":
+		conversionFactor = 1e4
+	case "millimeters":
+		conversionFactor = 1e3
+	case "micrometers", "microns":
+		conversionFactor = 1
+	case "inches":
+		conversionFactor = 25400
+	default:
+		return 0, errors.New(fmt.Sprintf("encountered unknown units: '%s'", units))
+	}
 	result := 0
 	for _, v := range values {
 		actual, err := strconv.ParseFloat(v, 64)
 		if err != nil {
 			return 0, errors.Wrap(err, fmt.Sprintf("unable to parse value '%s'", v))
-		} else {
-			switch units {
-			case "meters":
-				result += int(actual * 1e9)
-			case "centimeters":
-				result += int(actual * 1e4)
-			case "millimeters":
-				result += int(actual * 1e3)
-			case "micrometers", "microns":
-				result += int(actual)
-			case "inches":
-				result += int(actual * 25400)
-			default:
-				return 0, errors.New(fmt.Sprintf("encountered unknown units: '%s'", units))
-			}
-		}
+		} 
+		
+		result += int(actual * conversionFactor)
 	}
 	return result, nil
 }
 
-// get lat+lon from zip code:
+// for future reference, get lat+lon from zip code:
 // https://digital.mdl.nws.noaa.gov/xml/sample_products/browser_interface/ndfdXMLclient.php?listZipCodeList=20910+25414
 
 type Dwml struct {

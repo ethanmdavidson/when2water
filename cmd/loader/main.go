@@ -117,18 +117,15 @@ func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database
 		minUnseenID = maxID + 1
 		obs.Log.Info().Msgf("Received page with %d entries, id range from %d to %d", len(locations), minID, maxID)
 
-		datapoints, err := api.GetDatapointsMultipleLocations(locations, start, end)
-		if err != nil {
-			obs.Log.Error().Err(err).Msg("Failed to load datapoints")
-			obs.Sentry.CaptureException(err)
+		datapoints, errs := api.GetDatapointsMultipleLocations(locations, start, end)
+		if len(errs) > 0 {
+			for _, err := range errs {
+				obs.ReportError(err, "Failed to load datapoint")
+			}
 		}
 		obs.Log.Info().Msgf("Collected %d datapoints", len(datapoints))
 
-		if len(datapoints) <= 0 {
-			msg := fmt.Sprintf("NDFD didn't return any datapoints, expected %d", len(locations))
-			obs.Log.Error().Msg(msg)
-			obs.Sentry.CaptureMessage(msg)
-		} else {
+		if len(datapoints) > 0 {
 			handler.SaveDatapoints(datapoints)
 		}
 
