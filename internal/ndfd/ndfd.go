@@ -37,10 +37,10 @@ func NewNDFDApi(baseObserver *observe.Observer) *API {
 	}
 }
 
-// GetDatapointsMultipleLocations will query the NDFD API and parse the response into 
+// GetDatapointsMultipleLocations will query the NDFD API and parse the response into
 // database.Datapoint objects. The datapoint slice will never be nil, even in case
 // of an error, but it may be empty. An error slice is also returned which will
-// never be nil, but may be empty. 
+// never be nil, but may be empty.
 // You are not guaranteed to get a datapoint for each location. You are also
 // not guaranteed to get an error for each location.
 func (a *API) GetDatapointsMultipleLocations(
@@ -167,7 +167,7 @@ func (a *API) GetDatapointsMultipleLocations(
 			errors = append(errors, err)
 			continue
 		}
-		
+
 		precip, err := sumValuesToMicron(params.Precipitation.Values, params.Precipitation.Units)
 		if err != nil {
 			a.obs.ReportError(err, "Unable to sum precipitation values")
@@ -231,8 +231,8 @@ func sumValuesToMicron(values []string, units string) (int, error) {
 		actual, err := strconv.ParseFloat(v, 64)
 		if err != nil {
 			return 0, errors.Wrap(err, fmt.Sprintf("unable to parse value '%s'", v))
-		} 
-		
+		}
+
 		result += int(actual * conversionFactor)
 	}
 	return result, nil
