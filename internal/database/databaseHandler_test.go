@@ -65,15 +65,19 @@ func TestHandler_GetLocationPage(t *testing.T) {
 func TestHandler_GetLocationCount(t *testing.T) {
 	handler, _ := setupConnection()
 
-	count := handler.GetLocationCount()
-	if count != 0 {
+	count, err := handler.GetLocationCount()
+	if err != nil {
+		t.Error(err)
+	} else if count != 0 {
 		t.Errorf("Expected location count to be 0, was %d", count)
 	}
 
 	handler.SaveLocations(testLocations)
 
-	count = handler.GetLocationCount()
-	if count != len(testLocations) {
+	count, err = handler.GetLocationCount()
+	if err != nil {
+		t.Error(err)
+	} else if count != len(testLocations) {
 		t.Errorf("Expected location count to be %d, was %d", len(testLocations), count)
 	}
 }
@@ -83,23 +87,29 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 
 	start, _ := time.Parse(time.RFC3339, "2022-03-26T00:00:00Z")
 	end, _ := time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
-	count := handler.GetDatapointCount(start, end)
-	if count != 0 {
+	count, err := handler.GetDatapointCount(start, end)
+	if err != nil {
+		t.Error(err)
+	} else if count != 0 {
 		t.Errorf("Expected location count to be 0, was %d", count)
 	}
 
 	handler.SaveLocations(testLocations)
 	handler.SaveDatapoints(testDatapoints)
 
-	count = handler.GetDatapointCount(start, end)
-	if count != 2 {
+	count, err = handler.GetDatapointCount(start, end)
+	if err != nil {
+		t.Error(err)
+	} else if count != 2 {
 		t.Errorf("Expected location count to be 2, was %d", count)
 	}
 
 	start, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
 	end, _ = time.Parse(time.RFC3339, "2022-03-28T00:00:00Z")
-	count = handler.GetDatapointCount(start, end)
-	if count != 0 {
+	count, err = handler.GetDatapointCount(start, end)
+	if err != nil {
+		t.Error(err)
+	} else if count != 0 {
 		t.Errorf("Expected location count to be 0, was %d", count)
 	}
 }

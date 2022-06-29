@@ -80,7 +80,7 @@ func (h *Handler) OpenDB() *sqlx.DB {
 // loaded for the given time period.
 func (h *Handler) GetLocationPage(minUnseenID int, start time.Time, end time.Time) []TrackedLocation {
 	h.ensureOpen()
-	timer := prometheus.NewTimer(h.metrics.locationPageTime)
+	timer := prometheus.NewTimer(h.metrics.locationPageDuration)
 	defer timer.ObserveDuration()
 	var locations []TrackedLocation
 	// select the next batch of 100 locations which haven't had the data for this period collected yet,
@@ -123,7 +123,7 @@ func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
 	}
 
 	for _, d := range datapoints {
-		timer := prometheus.NewTimer(h.metrics.insertDatapointTime)
+		timer := prometheus.NewTimer(h.metrics.insertDatapointDuration)
 		exec, err := stmt.Exec(d.LocationID, d.Start, d.End, d.PrecipMicron, d.EvapMicron, d.Collected)
 		timer.ObserveDuration()
 		if err != nil {
@@ -175,7 +175,7 @@ func (h *Handler) SaveLocations(locations []TrackedLocation) {
 			h.obs.Log.Panic().Err(err).Msg("Unable to normalize longitude!")
 		}
 
-		timer := prometheus.NewTimer(h.metrics.insertLocationTime)
+		timer := prometheus.NewTimer(h.metrics.insertLocationDuration)
 		exec, err := stmt.Exec(normalLat, normalLon)
 		timer.ObserveDuration()
 		if err != nil {
@@ -200,32 +200,62 @@ func (h *Handler) SaveLocations(locations []TrackedLocation) {
 }
 
 // GetLocationCount returns the number of rows in tracked_location table
-func (h *Handler) GetLocationCount() int {
+func (h *Handler) GetLocationCount() (int, error) {
 	h.ensureOpen()
 
 	var count int
 	err := h.db.Get(&count, `SELECT count(*) from tracked_location`)
 	if err != nil {
-		h.obs.Sentry.CaptureException(err)
-		h.obs.Log.Panic().Stack().Err(err).Msg("Error getting tracked_location count")
+		return 0, err
 	}
 
-	return count
+	return count, nil
 }
 
 // GetDatapointCount returns the number of rows in datapoint table matching the given period
-func (h *Handler) GetDatapointCount(start time.Time, end time.Time) int {
+func (h *Handler) GetDatapointCount(start time.Time, end time.Time) (int, error) {
 	h.ensureOpen()
 
 	var count int
 	err := h.db.Get(&count, `SELECT count(*) from datapoint where start=$1 and end=$2`,
 		start.Format(time.RFC3339), end.Format(time.RFC3339))
 	if err != nil {
-		h.obs.Sentry.CaptureException(err)
-		h.obs.Log.Panic().Stack().Err(err).Msg("Error getting datapoint count")
+		return 0, err
 	}
 
-	return count
+	return count, nil
+}
+
+// Housekeeping will analyze, optimize, and vacuum the database.
+// This should be used by the loader to prepare the db for the api server
+func (h *Handler) Housekeeping() error {
+	h.ensureOpen()
+	h.obs.Log.Info().Msg("Doing some housekeeping")
+	timer := prometheus.NewTimer(h.metrics.housekeepingDuration)
+	defer timer.ObserveDuration()
+	// make analysis unlimited. Since performance isn't a major concern for
+	// the loader daemon, we can spend some extra time up front to improve
+	// performance when it counts (api server)
+	_, err := h.db.Exec(`pragma analysis_limit=0`)
+	if err != nil {
+		return err
+	}
+	// If I'm understanding the docs correctly, the optimize pragma doesn't
+	// do anything except sometimes run analyze. It's kinda redundant here
+	// since we are explicitly running analyze ourselves, but I'm leaving
+	// it in since the docs also say that more optimizations may be added
+	// to it in the future.
+	// https://www.sqlite.org/pragma.html#pragma_optimize
+	_, err = h.db.Exec(`pragma optimize`)
+	if err != nil {
+		return err
+	}
+	// explicitly run analyze, despite possible redundancy
+	_, err = h.db.Exec(`ANALYZE`)
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 // ensureOpen does what it says

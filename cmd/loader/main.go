@@ -52,6 +52,7 @@ func main() {
 			obs.Log.Warn().Msg("Metrics exporter only works in daemon mode")
 		}
 		loadDataForTomorrow(obs, api, handler)
+		handler.Housekeeping()
 	} else {
 		obs.Log.Info().Msg("In daemon mode, will load data until sigterm")
 		scheduler := gocron.NewScheduler(time.UTC)
@@ -61,7 +62,10 @@ func main() {
 		// the hour were chosen semi-randomly, to be nice to their api.
 		// 10pm est is 2am utc, and 11am est is 3pm utc
 		_, err := scheduler.Every(1).Day().At("02:22").At("15:11").Do(
-			func() { loadDataForTomorrow(obs, api, handler) })
+			func() {
+				loadDataForTomorrow(obs, api, handler)
+				handler.Housekeeping()
+			})
 		if err != nil {
 			obs.Sentry.CaptureException(err)
 			obs.Log.Fatal().Err(err).Msg("Error scheduling job")
@@ -166,7 +170,11 @@ func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 	log := obs.Log.With().Time("start", start).Time("end", end).Logger()
 	log.Debug().Msgf("Starting health check to %s", url)
 	//numLocations := handler.GetLocationCount()
-	numDatapoints := handler.GetDatapointCount(start, end)
+	numDatapoints, err := handler.GetDatapointCount(start, end)
+	if err != nil {
+		obs.ReportError(err, "Unable to get datapoint count")
+		numDatapoints = 0
+	}
 	// can't count on numLocations==numDatapoints, since we won't have
 	// datapoints for any locations we just started tracking.
 	// For now, just assume we're fine if there are any datapoints.

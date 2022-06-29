@@ -13,14 +13,15 @@ will not work for other locations. If you know of a good datasource
 that could be used for any other locations, please let me know.
 Maybe https://api.met.no/doc/locationforecast/datamodel could be used?
 
-## Features & Roadmap
+## High-Level Features & Roadmap
 
 1. Collect data from NWS
 2. TODO: API to expose collected data
 3. TODO: Minimal frontend (display rolling weekly sums)
 4. TODO: Email reminders when watering is required
 5. TODO: Advanced fronted (crop coefficients)
-6. TODO: Open registration (user sign up, email verification, etc)
+6. TODO: Documentation for self-hosting, contributing, etc
+7. TODO: Open registration (user sign up, email verification, etc)
 
 ## More Details
 
