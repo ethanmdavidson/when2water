@@ -114,6 +114,19 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 	}
 }
 
+func TestHousekeeping(t *testing.T) {
+	handler, conn := setupConnection()
+	handler.SaveLocations(testLocations)
+	handler.SaveDatapoints(testDatapoints)
+
+	err := handler.Housekeeping()
+	if err != nil {
+		t.Error(err)
+	}
+	// make sure db connection didn't get closed
+	conn.MustExec("select * from datapoint")
+}
+
 func setupConnection() (*Handler, *sqlx.DB) {
 	observer := observe.NewObserver(true, "")
 	handler := NewHandler(":memory:", "", observer)

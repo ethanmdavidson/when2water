@@ -255,6 +255,11 @@ func (h *Handler) Housekeeping() error {
 	if err != nil {
 		return err
 	}
+	_, err = h.db.Exec(`VACUUM`)
+	if err != nil {
+		return err
+	}
+	h.obs.Log.Info().Msg("Housekeeping complete!")
 	return nil
 }
 

@@ -47,10 +47,7 @@ func (h *Handler) initMetrics() *metrics {
 		}, func() float64 {
 			result := 0.0
 			if h != nil && h.db != nil {
-				err := h.db.Get(&result, `select count() from tracked_location`)
-				if err != nil {
-					h.obs.ReportError(err, "Could not get tracked_location count")
-				}
+				_ = h.db.Get(&result, `select count() from tracked_location`)
 			}
 			return result
 		}),
@@ -60,10 +57,7 @@ func (h *Handler) initMetrics() *metrics {
 		}, func() float64 {
 			result := 0.0
 			if h != nil && h.db != nil {
-				err := h.db.Get(&result, `select count() from datapoint`)
-				if err != nil {
-					h.obs.ReportError(err, "Could not get datapoint count")
-				}
+				_ = h.db.Get(&result, `select count() from datapoint`)
 			}
 			return result
 		}),
@@ -73,10 +67,7 @@ func (h *Handler) initMetrics() *metrics {
 		}, func() float64 {
 			result := 0.0
 			if h != nil && h.db != nil {
-				err := h.db.Get(&result, `pragma page_count`)
-				if err != nil {
-					h.obs.ReportError(err, "Could not get page_size metric")
-				}
+				_ = h.db.Get(&result, `pragma page_count`)
 			}
 			return result
 		}),
@@ -86,10 +77,7 @@ func (h *Handler) initMetrics() *metrics {
 		}, func() float64 {
 			result := 0.0
 			if h != nil && h.db != nil {
-				err := h.db.Get(&result, `pragma page_size`)
-				if err != nil {
-					h.obs.ReportError(err, "Could not get page_size metric")
-				}
+				_ = h.db.Get(&result, `pragma page_size`)
 			}
 			return result
 		}),
@@ -99,10 +87,7 @@ func (h *Handler) initMetrics() *metrics {
 		}, func() float64 {
 			result := 0.0
 			if h != nil && h.db != nil {
-				err := h.db.Get(&result, `pragma cache_size`)
-				if err != nil {
-					h.obs.ReportError(err, "Could not get page_size metric")
-				}
+				_ = h.db.Get(&result, `pragma cache_size`)
 			}
 			return result
 		}),

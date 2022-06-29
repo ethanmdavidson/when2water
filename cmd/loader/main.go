@@ -52,7 +52,10 @@ func main() {
 			obs.Log.Warn().Msg("Metrics exporter only works in daemon mode")
 		}
 		loadDataForTomorrow(obs, api, handler)
-		handler.Housekeeping()
+		err := handler.Housekeeping()
+		if err != nil {
+			obs.ReportError(err, "Housekeeping failed!")
+		}
 	} else {
 		obs.Log.Info().Msg("In daemon mode, will load data until sigterm")
 		scheduler := gocron.NewScheduler(time.UTC)
@@ -64,7 +67,10 @@ func main() {
 		_, err := scheduler.Every(1).Day().At("02:22").At("15:11").Do(
 			func() {
 				loadDataForTomorrow(obs, api, handler)
-				handler.Housekeeping()
+				err := handler.Housekeeping()
+				if err != nil {
+					obs.ReportError(err, "Housekeeping failed!")
+				}
 			})
 		if err != nil {
 			obs.Sentry.CaptureException(err)
