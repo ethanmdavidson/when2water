@@ -111,6 +111,7 @@ func (h *Handler) initMetrics() *metrics {
 		result.locationPageDuration,
 		result.insertDatapointDuration,
 		result.insertLocationDuration,
+		result.housekeepingDuration,
 		result.trackedLocationCount,
 		result.datapointCount,
 		result.pageCount,
