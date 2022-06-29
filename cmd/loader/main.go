@@ -117,8 +117,7 @@ func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database
 	obs.Log.Info().Msgf("Loading data for period from %s to %s", start.Format(time.RFC3339), end.Format(time.RFC3339))
 
 	// load all tracked locations, in batches
-	db := handler.OpenDB()
-	defer db.Close()
+	handler.OpenDB()
 	minUnseenID := 0
 	locations := handler.GetLocationPage(minUnseenID, start, end)
 	for len(locations) > 0 {
