@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-co-op/gocron"
@@ -60,8 +64,9 @@ func main() {
 		if err != nil {
 			obs.ReportError(err, "Backup failed")
 		}
+		handler.Close()
 	} else {
-		obs.Log.Info().Msg("In daemon mode, will load data until sigterm")
+		obs.Log.Info().Msg("Starting in daemon mode")
 		scheduler := gocron.NewScheduler(time.UTC)
 
 		// loadDataForTomorrow is run twice per day: at 10pm to get the best possible forecast for the
@@ -88,8 +93,10 @@ func main() {
 		// prometheus server is run as a scheduled job because it seems simpler to keep all our tasks in one place,
 		// and also the scheduler will automatically restart the server if it crashes (scheduling in SingletonMode
 		// means it will only start a new job if the previous one has stopped)
+		promCtx, promCancel := context.WithCancel(context.Background())
+		var promJob *gocron.Job
 		if *metrics {
-			_, err = scheduler.Every(15).Minutes().SingletonMode().Do(func() { prometheusServer(obs) })
+			promJob, err = scheduler.Every(15).Minutes().SingletonMode().Do(prometheusServer, obs, promCtx)
 			if err != nil {
 				obs.Sentry.CaptureException(err)
 				obs.Log.Fatal().Err(err).Msg("Error scheduling prometheus server")
@@ -109,8 +116,23 @@ func main() {
 			}
 		}
 
-		//may need a sigterm handler to gracefully shut down
-		scheduler.StartBlocking()
+		scheduler.StartAsync()
+
+		// watch for signals
+		sigs := make(chan os.Signal, 1)
+		signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+		obs.Log.Info().Msg("Daemon startup complete")
+
+		sig := <-sigs //block until signal is received
+
+		obs.Log.Info().Msgf("Received %s, cleaning up and shutting down", sig)
+		// prometheus job is long-running, so it needs special handling to make sure it stops
+		scheduler.Remove(promJob)
+		promCancel() // prom is cancelled :(
+		// wait for all other jobs to stop (if they even happen to be running at all)
+		scheduler.Stop()
+		handler.Close()
+		obs.Log.Info().Msg("Daemon shutdown complete, buh bye now!")
 	}
 }
 
@@ -154,17 +176,33 @@ func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database
 
 // prometheusServer runs a basic webserver for serving prometheus metrics.
 // It will only have one endpoint (/metrics). This function blocks until
-// the server encounters an error.
-func prometheusServer(obs *observe.Observer) {
+// the server encounters an error or the context is cancelled.
+func prometheusServer(obs *observe.Observer, ctx context.Context) {
 	obs.Log.Info().Msg("Starting prometheus server on port 4444")
 	http.Handle("/metrics", promhttp.HandlerFor(obs.Prom, promhttp.HandlerOpts{
 		EnableOpenMetrics: true,
 	}))
-	err := http.ListenAndServe(":4444", nil)
-	if err != nil {
-		obs.Log.Error().Err(err).Msg("Prometheus server has crashed")
-		obs.Sentry.CaptureException(err)
+	server := &http.Server{Addr: ":4444", Handler: nil}
+	crashed := make(chan error, 1)
+	go func() {
+		err := server.ListenAndServe()
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			crashed <- err
+		}
+	}()
+
+	select {
+	case <-ctx.Done():
+		obs.Log.Info().Msg("Prometheus context is finished")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			obs.ReportError(err, "Prometheus server did not shut down gracefully")
+		}
+	case err := <-crashed:
+		obs.ReportError(err, "Prometheus server has crashed")
 	}
+	obs.Log.Info().Msg("Prometheus job is exiting")
 }
 
 // healthCheck will ping a URL if today's datapoints were successfully collected.
@@ -200,14 +238,12 @@ func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 	client := http.Client{Timeout: time.Second * 15}
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		log.Error().Err(err).Msg("Unable to create health check request")
-		obs.Sentry.CaptureException(err)
+		obs.ReportError(err, "Unable to create health check request")
 		return
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		log.Error().Err(err).Msg("health check request failed")
-		obs.Sentry.CaptureException(err)
+		obs.ReportError(err, "health check request failed")
 		return
 	}
 	if res.StatusCode != 200 {

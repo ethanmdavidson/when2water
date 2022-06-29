@@ -137,8 +137,7 @@ func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
 		}
 		rowsAffected, err := exec.RowsAffected()
 		if err != nil {
-			h.obs.Sentry.CaptureException(err)
-			h.obs.Log.Error().Err(err).Msg("Unable to determine number of rows affected")
+			h.obs.ReportError(err, "Unable to determine number of rows affected")
 		} else if rowsAffected != int64(1) {
 			h.obs.Log.Warn().Msgf("Affected %d rows, expected 1. Was probably a duplicate.", rowsAffected)
 		}
@@ -190,8 +189,7 @@ func (h *Handler) SaveLocations(locations []TrackedLocation) {
 		}
 		rowsAffected, err := exec.RowsAffected()
 		if err != nil {
-			h.obs.Sentry.CaptureException(err)
-			h.obs.Log.Error().Err(err).Msg("Unable to determine number of rows affected")
+			h.obs.ReportError(err, "Unable to determine number of rows affected")
 		} else if rowsAffected != int64(1) {
 			h.obs.Log.Panic().Msgf("Affected %d rows, expected 1", rowsAffected)
 		}
@@ -322,4 +320,12 @@ func (h *Handler) ensureOpen() {
 
 func (h *Handler) IsOpen() bool {
 	return h.db != nil
+}
+
+func (h *Handler) Close() error {
+	h.obs.Log.Debug().Msg("Closing database")
+	if h.db != nil {
+		return h.db.Close()
+	}
+	return nil
 }
