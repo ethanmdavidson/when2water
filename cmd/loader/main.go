@@ -54,7 +54,11 @@ func main() {
 		loadDataForTomorrow(obs, api, handler)
 		err := handler.Housekeeping()
 		if err != nil {
-			obs.ReportError(err, "Housekeeping failed!")
+			obs.ReportError(err, "Housekeeping failed")
+		}
+		err = handler.BackupTo("when2waterBackup.db")
+		if err != nil {
+			obs.ReportError(err, "Backup failed")
 		}
 	} else {
 		obs.Log.Info().Msg("In daemon mode, will load data until sigterm")
@@ -70,6 +74,10 @@ func main() {
 				err := handler.Housekeeping()
 				if err != nil {
 					obs.ReportError(err, "Housekeeping failed!")
+				}
+				err = handler.BackupTo("when2waterBackup.db")
+				if err != nil {
+					obs.ReportError(err, "Backup failed")
 				}
 			})
 		if err != nil {

@@ -10,3 +10,5 @@ bin
 when2water.db
 when2water.db-shm
 when2water.db-wal
+when2waterBackup.db
+when2waterBackup.db.gz

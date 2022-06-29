@@ -3,11 +3,16 @@
 package database
 
 import (
+	"compress/gzip"
+	"io"
+	"io/fs"
+	"os"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/machinerychorus/when2water/internal/observe"
 	_ "github.com/mattn/go-sqlite3"
+	"github.com/pkg/errors"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 )
@@ -255,11 +260,56 @@ func (h *Handler) Housekeeping() error {
 	if err != nil {
 		return err
 	}
+	// https://www.sqlite.org/lang_vacuum.html
 	_, err = h.db.Exec(`VACUUM`)
 	if err != nil {
 		return err
 	}
 	h.obs.Log.Info().Msg("Housekeeping complete!")
+	return nil
+}
+
+// BackupTo creates a gzipped copy of the database into the given filename,
+// with '.gz' appended.
+// Any existing file will be deleted, so do not use the same filename
+// as your current database!
+func (h *Handler) BackupTo(filename string) error {
+	h.obs.Log.Info().Msgf("Starting backup to %s", filename)
+	err := os.Remove(filename)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return errors.Wrap(err, "unable to remove existing file")
+	}
+
+	h.ensureOpen()
+	// `vaccuum into` is used as a simple way to create the backup
+	_, err = h.db.Exec(`VACUUM INTO $1`, filename)
+	if err != nil {
+		return errors.Wrap(err, "vacuum failed")
+	}
+
+	// gzip
+	origFile, err := os.Open(filename)
+	if err != nil {
+		return errors.Wrap(err, "unable to open vacuumed file")
+	}
+	defer origFile.Close()
+	gzipFilename := filename + ".gz"
+	gzFile, err := os.Create(gzipFilename)
+	if err != nil {
+		return errors.Wrap(err, "unable to open gzipped file")
+	}
+	defer gzFile.Close()
+	gzWriter := gzip.NewWriter(gzFile)
+	_, err = io.Copy(gzWriter, origFile)
+	if err != nil {
+		return errors.Wrap(err, "unable to compress database")
+	}
+	err = gzWriter.Close()
+	if err != nil {
+		return errors.Wrap(err, "unable to flush/close gzip Writer, .gz file may be corrupt")
+	}
+
+	h.obs.Log.Info().Msgf("Finished backup to %s", filename)
 	return nil
 }
 
