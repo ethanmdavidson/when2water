@@ -32,6 +32,37 @@ func TestHandler_SaveDatapoints(t *testing.T) {
 	//needs more comprehensive testing
 }
 
+func TestHandler_SaveLocations(t *testing.T) {
+	handler, conn := setupConnection()
+	handler.SaveLocations(testLocations)
+	handler.SaveDatapoints(testDatapoints)
+
+	var count int
+	err := conn.Get(&count, `SELECT count(*) from tracked_location`)
+	if err != nil {
+		t.Error(err)
+	}
+	if count != len(testLocations) {
+		t.Errorf("Expected %d datapoints in db, was %d", len(testLocations), count)
+	}
+
+	start, _ := time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
+	end, _ := time.Parse(time.RFC3339, "2022-03-28T00:00:00Z")
+	locations := handler.GetLocationPage(0, start, end)
+	for _, loc := range locations {
+		match := false
+		for _, testLoc := range testLocations {
+			if loc.LocationEquals(testLoc.LatDeg, testLoc.LonDeg) {
+				match = true
+				break
+			}
+		}
+		if !match {
+			t.Errorf("Couldn't find matching testlocation for %v", loc)
+		}
+	}
+}
+
 func TestHandler_GetLocationPage(t *testing.T) {
 	handler, _ := setupConnection()
 	handler.SaveLocations(testLocations)
@@ -180,7 +211,7 @@ var testLocations = []TrackedLocation{
 		LonDeg: "-17.77",
 	}, {
 		ID:     2,
-		LatDeg: "-42.42",
-		LonDeg: "20.22",
+		LatDeg: "-42.40",
+		LonDeg: "20.20",
 	},
 }
