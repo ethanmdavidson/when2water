@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -12,11 +11,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/go-co-op/gocron"
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/ndfd"
 	"github.com/machinerychorus/when2water/internal/observe"
+	"github.com/pkg/errors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -56,13 +60,17 @@ func main() {
 			obs.Log.Warn().Msg("Metrics exporter only works in daemon mode")
 		}
 		loadDataForTomorrow(obs, api, handler)
-		err := handler.Housekeeping()
-		if err != nil {
+
+		if err := handler.Housekeeping(); err != nil {
 			obs.ReportError(err, "Housekeeping failed")
 		}
-		err = handler.BackupTo("when2waterBackup.db")
-		if err != nil {
+
+		if err := handler.BackupTo("when2waterBackup.db"); err != nil {
 			obs.ReportError(err, "Backup failed")
+		}
+
+		if err := uploadToBucket(obs, "when2waterBackup.db.gz"); err != nil {
+			obs.ReportError(err, "Upload failed")
 		}
 		handler.Close()
 	} else {
@@ -76,13 +84,17 @@ func main() {
 		_, err := scheduler.Every(1).Day().At("02:22").At("15:11").Do(
 			func() {
 				loadDataForTomorrow(obs, api, handler)
-				err := handler.Housekeeping()
-				if err != nil {
+
+				if err := handler.Housekeeping(); err != nil {
 					obs.ReportError(err, "Housekeeping failed!")
 				}
-				err = handler.BackupTo("when2waterBackup.db")
-				if err != nil {
+
+				if err := handler.BackupTo("when2waterBackup.db"); err != nil {
 					obs.ReportError(err, "Backup failed")
+				}
+
+				if err := uploadToBucket(obs, "when2waterBackup.db.gz"); err != nil {
+					obs.ReportError(err, "Upload failed")
 				}
 			})
 		if err != nil {
@@ -106,7 +118,7 @@ func main() {
 		// schedule healthchecks.io task if URL is set
 		url := strings.TrimSpace(os.Getenv("W2W_HEALTH_CHECK_URL"))
 		if url == "" {
-			obs.Log.Info().Msg("Not scheduling health check because no URL set")
+			obs.Log.Info().Msg("Not scheduling health check because no URL set in W2W_HEALTH_CHECK_URL")
 		} else {
 			obs.Log.Info().Msgf("Scheduling health check with url '%s'", url)
 			_, err = scheduler.Every(12).Hours().Do(func() { healthCheck(url, obs, handler) })
@@ -253,4 +265,53 @@ func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 		return
 	}
 	log.Info().Msg("health check passed")
+}
+
+// uploadToBucket
+func uploadToBucket(obs *observe.Observer, filename string) error {
+	obs.Log.Debug().Msg("Attempting upload")
+	accessKey := strings.TrimSpace(os.Getenv("S3_ACCESS_KEY_ID"))
+	secretKey := strings.TrimSpace(os.Getenv("S3_SECRET_ACCESS_KEY"))
+	if accessKey == "" {
+		return errors.New("S3_ACCESS_KEY_ID is not set, cannot upload")
+	}
+	if secretKey == "" {
+		return errors.New("S3_SECRET_ACCESS_KEY is not set, cannot upload")
+	}
+
+	customResolverFunc := func(service, region string, options ...interface{}) (aws.Endpoint, error) {
+		return aws.Endpoint{
+			URL:               "https://s3.us-west-004.backblazeb2.com",
+			HostnameImmutable: true,
+		}, nil
+	}
+
+	cfg, err := config.LoadDefaultConfig(context.TODO(),
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(accessKey, secretKey, "")),
+		config.WithEndpointResolverWithOptions(aws.EndpointResolverWithOptionsFunc(customResolverFunc)),
+	)
+	if err != nil {
+		return err
+	}
+	client := s3.NewFromConfig(cfg)
+
+	file, err := os.Open(filename)
+	if err != nil {
+		return errors.Wrap(err, "unable to open file to upload")
+	}
+	defer file.Close()
+
+	uploadCtx, uploadCancel := context.WithTimeout(context.Background(), 90*time.Second)
+	response, err := client.PutObject(uploadCtx, &s3.PutObjectInput{
+		Bucket: aws.String("when2water"),
+		Key:    aws.String(filename),
+		Body:   file,
+	})
+	uploadCancel()
+	if err != nil {
+		return err
+	}
+
+	obs.Log.Info().Msgf("Uploaded object, got sha256:%s", *response.ChecksumSHA256)
+	return nil
 }

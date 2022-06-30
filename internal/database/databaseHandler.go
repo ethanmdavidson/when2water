@@ -70,7 +70,7 @@ func (h *Handler) OpenDB() *sqlx.DB {
 		h.obs.Log.Debug().Msg("Reusing existing connection")
 		return h.db
 	}
-	h.obs.Log.Debug().Msg("Opening connection")
+	h.obs.Log.Debug().Msgf("Opening database connection %s", h.connection)
 	h.db = sqlx.MustConnect("sqlite3", h.connection)
 	h.obs.Prom.MustRegister(collectors.NewDBStatsCollector(h.db.DB, "when2water"))
 
