@@ -149,7 +149,7 @@ func (a *API) GetDatapointsMultipleLocations(
 		}
 		if locationKey == "" {
 			err := fmt.Errorf("unable to find location key for %v", location)
-			a.obs.ReportError(err, "Skipping location")
+			a.obs.Log.Error().Err(err).Msg("Skipping location")
 			errors = append(errors, err)
 			continue
 		}
@@ -163,26 +163,26 @@ func (a *API) GetDatapointsMultipleLocations(
 		}
 		if params == nil {
 			err := fmt.Errorf("unable to find parameters for location key %s", locationKey)
-			a.obs.ReportError(err, "Skipping location")
+			a.obs.Log.Error().Err(err).Msg("Skipping location")
 			errors = append(errors, err)
 			continue
 		}
 
 		precip, err := sumValuesToMicron(params.Precipitation.Values, params.Precipitation.Units)
 		if err != nil {
-			a.obs.ReportError(err, "Unable to sum precipitation values")
+			a.obs.Log.Error().Err(err).Msg("Unable to sum precipitation values")
 			errors = append(errors, err)
 			continue
 		}
 		evap, err := sumValuesToMicron(params.Evapotranspiration.Values, params.Evapotranspiration.Units)
 		if err != nil {
-			a.obs.ReportError(err, "Unable to sum evapotranspiration values")
+			a.obs.Log.Error().Err(err).Msg("Unable to sum evapotranspiration values")
 			errors = append(errors, err)
 			continue
 		}
 		collectedTime, err := time.Parse(time.RFC3339, parsedResponse.Head.Product.CreationDate)
 		if err != nil {
-			a.obs.ReportError(err, "Product creation date wasn't in expected format")
+			a.obs.Log.Error().Err(err).Msg("Product creation date wasn't in expected format")
 			errors = append(errors, err)
 			continue
 		}
