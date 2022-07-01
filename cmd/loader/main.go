@@ -64,15 +64,15 @@ func main() {
 		if err := handler.Housekeeping(); err != nil {
 			obs.ReportError(err, "Housekeeping failed")
 		}
-
 		if err := handler.BackupTo(exportFile); err != nil {
 			obs.ReportError(err, "Backup failed")
 		}
-
 		if err := uploadToBucket(obs, exportFile+".gz"); err != nil {
 			obs.ReportError(err, "Upload failed")
 		}
-		handler.Close()
+		if err := handler.Close(); err != nil {
+			obs.ReportError(err, "Failed to close database")
+		}
 	} else {
 		obs.Log.Info().Msg("Starting in daemon mode")
 		scheduler := gocron.NewScheduler(time.UTC)
@@ -88,11 +88,9 @@ func main() {
 				if err := handler.Housekeeping(); err != nil {
 					obs.ReportError(err, "Housekeeping failed!")
 				}
-
 				if err := handler.BackupTo(exportFile); err != nil {
 					obs.ReportError(err, "Backup failed")
 				}
-
 				if err := uploadToBucket(obs, exportFile+".gz"); err != nil {
 					obs.ReportError(err, "Upload failed")
 				}
@@ -143,7 +141,9 @@ func main() {
 		promCancel() // prom is cancelled :(
 		// wait for all other jobs to stop (if they even happen to be running at all)
 		scheduler.Stop()
-		handler.Close()
+		if err := handler.Close(); err != nil {
+			obs.ReportError(err, "Unable to close db")
+		}
 		obs.Log.Info().Msg("Daemon shutdown complete, buh bye now!")
 	}
 }
@@ -267,7 +267,11 @@ func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 	log.Info().Msg("health check passed")
 }
 
-// uploadToBucket
+// uploadToBucket uploads the given file to S3 compatible storage.
+// Credentials will be loaded from environment variables S3_ACCESS_KEY_ID and
+// S3_SECRET_ACCESS_KEY, if either of those aren't found an error will be
+// returned. Target endpoint and bucket are currently hardcoded, but I
+// plan on making this more flexible at some point.
 func uploadToBucket(obs *observe.Observer, filename string) error {
 	obs.Log.Debug().Msg("Attempting upload")
 	accessKey := strings.TrimSpace(os.Getenv("S3_ACCESS_KEY_ID"))
@@ -299,8 +303,15 @@ func uploadToBucket(obs *observe.Observer, filename string) error {
 	if err != nil {
 		return errors.Wrap(err, "unable to open file to upload")
 	}
-	defer file.Close()
+	defer func(file *os.File) {
+		err := file.Close()
+		if err != nil {
+			obs.ReportErrorf(err, "Failed to close %s", filename)
+		}
+	}(file)
 
+	// would be nice to checksum the file for extra safety, but I'm skipping
+	// that for now since I just don't feel like doing it!
 	uploadCtx, uploadCancel := context.WithTimeout(context.Background(), 90*time.Second)
 	response, err := client.PutObject(uploadCtx, &s3.PutObjectInput{
 		Bucket: aws.String("when2water"),

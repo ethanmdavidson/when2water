@@ -26,7 +26,7 @@ func (o *Observer) ReportError(err error, msg string) {
 	o.Sentry.CaptureException(err)
 }
 
-// ReportErrorf logs an error and associated formatted message
+// ReportErrorf logs an error (with formatted message) and sends it to sentry
 func (o *Observer) ReportErrorf(err error, msgf string, v ...interface{}) {
 	o.Log.Error().Err(err).Msgf(msgf, v...)
 }

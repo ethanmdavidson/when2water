@@ -47,9 +47,9 @@ func (a *API) GetDatapointsMultipleLocations(
 	locations []database.TrackedLocation, periodStart time.Time, periodEnd time.Time) ([]database.Datapoint, []error) {
 
 	var results []database.Datapoint
-	var errors []error
+	var errs []error
 	if len(locations) <= 0 {
-		return results, errors
+		return results, errs
 	}
 
 	listLatLon := make([]string, len(locations))
@@ -72,8 +72,8 @@ func (a *API) GetDatapointsMultipleLocations(
 	req, err := http.NewRequest(http.MethodGet, baseURL, nil)
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to create request")
-		errors = append(errors, err)
-		return results, errors
+		errs = append(errs, err)
+		return results, errs
 	}
 
 	req.Header.Set("User-Agent", "when2water/0.1 (machinerychorus@gmail.com)")
@@ -96,24 +96,29 @@ func (a *API) GetDatapointsMultipleLocations(
 	timer.ObserveDuration()
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to get response")
-		errors = append(errors, err)
-		return results, errors
+		errs = append(errs, err)
+		return results, errs
 	}
 	if res.StatusCode != 200 {
 		err := fmt.Errorf("got non-200 response: %s", res.Status)
 		log.Error().Err(err).Msg("Bad response from NDFD")
-		errors = append(errors, err)
-		return results, errors
+		errs = append(errs, err)
+		return results, errs
 	}
 
-	defer res.Body.Close()
+	defer func(Body io.ReadCloser) {
+		err := Body.Close()
+		if err != nil {
+			a.obs.ReportError(err, "Unable to close response body")
+		}
+	}(res.Body)
 	bodyRaw, err := io.ReadAll(res.Body)
 	a.metrics.responseSize.Observe(float64(len(bodyRaw)))
 
 	if err != nil {
 		log.Error().Err(err).Msg("unable to read body")
-		errors = append(errors, err)
-		return results, errors
+		errs = append(errs, err)
+		return results, errs
 	}
 	// for most problems, NDFD will respond with 200 status and an error in the body :\
 	prefixDataLen := 1024
@@ -126,8 +131,8 @@ func (a *API) GetDatapointsMultipleLocations(
 	if strings.HasPrefix(bodyStart, "<error>") {
 		err := fmt.Errorf("error response from ndfd: %s", bodyStart)
 		log.Error().Err(err).Msg("NDFD appears to have signaled an error")
-		errors = append(errors, err)
-		return results, errors
+		errs = append(errs, err)
+		return results, errs
 	}
 
 	// parse XML
@@ -135,8 +140,8 @@ func (a *API) GetDatapointsMultipleLocations(
 	err = xml.Unmarshal(bodyRaw, &parsedResponse)
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to parse body")
-		errors = append(errors, err)
-		return results, errors
+		errs = append(errs, err)
+		return results, errs
 	}
 	for _, location := range locations {
 		//sum the values and create a new datapoint
@@ -150,7 +155,7 @@ func (a *API) GetDatapointsMultipleLocations(
 		if locationKey == "" {
 			err := fmt.Errorf("unable to find location key for %v", location)
 			a.obs.Log.Error().Err(err).Msg("Skipping location")
-			errors = append(errors, err)
+			errs = append(errs, err)
 			continue
 		}
 
@@ -164,26 +169,26 @@ func (a *API) GetDatapointsMultipleLocations(
 		if params == nil {
 			err := fmt.Errorf("unable to find parameters for location key %s", locationKey)
 			a.obs.Log.Error().Err(err).Msg("Skipping location")
-			errors = append(errors, err)
+			errs = append(errs, err)
 			continue
 		}
 
 		precip, err := sumValuesToMicron(params.Precipitation.Values, params.Precipitation.Units)
 		if err != nil {
 			a.obs.Log.Error().Err(err).Msg("Unable to sum precipitation values")
-			errors = append(errors, err)
+			errs = append(errs, err)
 			continue
 		}
 		evap, err := sumValuesToMicron(params.Evapotranspiration.Values, params.Evapotranspiration.Units)
 		if err != nil {
 			a.obs.Log.Error().Err(err).Msg("Unable to sum evapotranspiration values")
-			errors = append(errors, err)
+			errs = append(errs, err)
 			continue
 		}
 		collectedTime, err := time.Parse(time.RFC3339, parsedResponse.Head.Product.CreationDate)
 		if err != nil {
 			a.obs.Log.Error().Err(err).Msg("Product creation date wasn't in expected format")
-			errors = append(errors, err)
+			errs = append(errs, err)
 			continue
 		}
 		// we aren't currently using/checking the returned start-valid-time

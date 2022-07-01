@@ -279,7 +279,7 @@ func (h *Handler) BackupTo(filename string) error {
 	}
 
 	h.ensureOpen()
-	// `vaccuum into` is used as a simple way to create the backup
+	// `vacuum into` is used as a simple way to create the backup
 	_, err = h.db.Exec(`VACUUM INTO $1`, filename)
 	if err != nil {
 		return errors.Wrap(err, "vacuum failed")
@@ -290,13 +290,23 @@ func (h *Handler) BackupTo(filename string) error {
 	if err != nil {
 		return errors.Wrap(err, "unable to open vacuumed file")
 	}
-	defer origFile.Close()
+	defer func(origFile *os.File) {
+		err := origFile.Close()
+		if err != nil {
+			h.obs.ReportErrorf(err, "Unable to close %s", filename)
+		}
+	}(origFile)
 	gzipFilename := filename + ".gz"
 	gzFile, err := os.Create(gzipFilename)
 	if err != nil {
 		return errors.Wrap(err, "unable to open gzipped file")
 	}
-	defer gzFile.Close()
+	defer func(gzFile *os.File) {
+		err := gzFile.Close()
+		if err != nil {
+			h.obs.ReportErrorf(err, "Unable to close %s", gzipFilename)
+		}
+	}(gzFile)
 	gzWriter := gzip.NewWriter(gzFile)
 	_, err = io.Copy(gzWriter, origFile)
 	if err != nil {
