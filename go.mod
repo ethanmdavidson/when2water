@@ -9,6 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.26.12
 	github.com/getsentry/sentry-go v0.13.0
 	github.com/go-co-op/gocron v1.14.0
+	github.com/goccy/go-json v0.9.8
 	github.com/gofiber/fiber/v2 v2.34.1
 	github.com/google/gofuzz v1.2.0
 	github.com/jmoiron/sqlx v1.3.5

@@ -3,14 +3,15 @@ package main
 import (
 	"flag"
 	"fmt"
-	"github.com/gofiber/fiber/v2"
-	"github.com/gofiber/fiber/v2/middleware/limiter"
-	"github.com/gofiber/fiber/v2/middleware/timeout"
-	"github.com/jmoiron/sqlx"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/goccy/go-json"
+	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/limiter"
+	"github.com/gofiber/fiber/v2/middleware/timeout"
+	"github.com/jmoiron/sqlx"
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/observe"
@@ -45,6 +46,8 @@ func main() {
 		ServerHeader: "when2water",
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: 5 * time.Second,
+		JSONDecoder:  json.Unmarshal,
+		JSONEncoder:  json.Marshal,
 	})
 	app.Use(limiter.New(limiter.Config{
 		Max:        15,
