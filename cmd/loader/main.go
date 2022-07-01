@@ -312,6 +312,10 @@ func uploadToBucket(obs *observe.Observer, filename string) error {
 		return err
 	}
 
-	obs.Log.Info().Msgf("Uploaded object, got sha256:%s", *response.ChecksumSHA256)
+	etag := ""
+	if response != nil && response.ETag != nil {
+		etag = *response.ETag
+	}
+	obs.Log.Info().Msgf("Uploaded object, got ETag: %s", etag)
 	return nil
 }
