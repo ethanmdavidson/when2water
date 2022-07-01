@@ -4,6 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/limiter"
+	"github.com/gofiber/fiber/v2/middleware/timeout"
 	"github.com/jmoiron/sqlx"
 	"os"
 	"strings"
@@ -44,6 +46,10 @@ func main() {
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: 5 * time.Second,
 	})
+	app.Use(limiter.New(limiter.Config{
+		Max:        15,
+		Expiration: 30 * time.Second,
+	}))
 
 	app.Get("/", func(c *fiber.Ctx) error {
 		return c.SendString("Hello water!")
@@ -53,7 +59,7 @@ func main() {
 		return c.SendString("You requested data for zipcode " +
 			zipCode + ", unfortunately this feature is not yet implemented.")
 	})
-	app.Get("/:lat/:lon", reqHandler.rollingSumsForLatLon)
+	app.Get("/:lat/:lon", timeout.New(reqHandler.rollingSumsForLatLon, 5*time.Second))
 
 	err := app.Listen(":3000")
 	if err != nil {
