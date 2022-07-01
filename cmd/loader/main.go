@@ -65,11 +65,11 @@ func main() {
 			obs.ReportError(err, "Housekeeping failed")
 		}
 
-		if err := handler.BackupTo("when2waterBackup.db"); err != nil {
+		if err := handler.BackupTo(exportFile); err != nil {
 			obs.ReportError(err, "Backup failed")
 		}
 
-		if err := uploadToBucket(obs, "when2waterBackup.db.gz"); err != nil {
+		if err := uploadToBucket(obs, exportFile+".gz"); err != nil {
 			obs.ReportError(err, "Upload failed")
 		}
 		handler.Close()
@@ -89,11 +89,11 @@ func main() {
 					obs.ReportError(err, "Housekeeping failed!")
 				}
 
-				if err := handler.BackupTo("when2waterBackup.db"); err != nil {
+				if err := handler.BackupTo(exportFile); err != nil {
 					obs.ReportError(err, "Backup failed")
 				}
 
-				if err := uploadToBucket(obs, "when2waterBackup.db.gz"); err != nil {
+				if err := uploadToBucket(obs, exportFile+".gz"); err != nil {
 					obs.ReportError(err, "Upload failed")
 				}
 			})
@@ -319,3 +319,5 @@ func uploadToBucket(obs *observe.Observer, filename string) error {
 	obs.Log.Info().Msgf("Uploaded object, got ETag: %s", etag)
 	return nil
 }
+
+const exportFile string = "when2waterExport.db"
