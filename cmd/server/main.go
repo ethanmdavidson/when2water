@@ -2,8 +2,12 @@ package main
 
 import (
 	"flag"
+	"fmt"
+	"github.com/gofiber/fiber/v2"
+	"github.com/jmoiron/sqlx"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
@@ -24,16 +28,84 @@ func main() {
 
 	obs.Log.Info().Msgf("Starting when2water server, version %s", common.VersionString)
 
-	handler := database.NewHandler(database.DefaultConnection, "&mode=ro&immutable=true", baseObserver)
-	db := handler.OpenDB()
-	defer db.Close()
+	dbHandler := database.NewHandler(database.DefaultConnection, "&mode=ro&immutable=true", baseObserver)
+	db := dbHandler.OpenDB()
+	reqHandler := handler{db: db, obs: obs}
+	defer func(handler *database.Handler) {
+		err := handler.Close()
+		if err != nil {
+			obs.ReportError(err, "Failed to close the database")
+		}
+	}(dbHandler)
 
-	var count int
-	err := db.Get(&count, `select count(*) from tracked_location`)
+	app := fiber.New(fiber.Config{
+		Prefork:      true,
+		ServerHeader: "when2water",
+		ReadTimeout:  5 * time.Second,
+		WriteTimeout: 5 * time.Second,
+	})
+
+	app.Get("/", func(c *fiber.Ctx) error {
+		return c.SendString("Hello water!")
+	})
+	app.Get("/:zipCode", func(c *fiber.Ctx) error {
+		zipCode := c.Params("zipCode")
+		return c.SendString("You requested data for zipcode " +
+			zipCode + ", unfortunately this feature is not yet implemented.")
+	})
+	app.Get("/:lat/:lon", reqHandler.rollingSumsForLatLon)
+
+	err := app.Listen(":3000")
 	if err != nil {
-		obs.Log.Fatal().Stack().Err(err).Msg("Unable to get row count")
+		obs.ReportError(err, "Server crashed")
 	}
-	obs.Log.Info().Msgf("count is: %d", count)
+}
 
-	obs.Log.Info().Msg("Hello water!")
+type handler struct {
+	db  *sqlx.DB
+	obs *observe.Observer
+}
+
+// RollingSum is a struct containing the sum of precipitation and
+// evapotranspiration over the past number of days
+type RollingSum struct {
+	Precip  int
+	Evap    int
+	NumDays int
+}
+
+func (h *handler) rollingSumsForLatLon(c *fiber.Ctx) error {
+	lat := c.Params("lat")
+	lon := c.Params("lon")
+	normLat, err := database.NormalizeLat(lat)
+	if err != nil {
+		h.obs.Log.Debug().Err(err).Msgf("Invalid lat '%s'", lat)
+		return c.Status(400).SendString("Invalid lat " + lat)
+	}
+	normLon, err := database.NormalizeLon(lon)
+	if err != nil {
+		h.obs.Log.Debug().Err(err).Msgf("Invalid lon '%s'", lon)
+		return c.Status(400).SendString("Invalid lon " + lon)
+	}
+
+	var result RollingSum
+	// this query is pretty bad. Results should be precomputed and saved in the
+	// tracked_location table (or maybe a whole new table?) so that we can get
+	// the sums with a simple indexed select.
+	err = h.db.Get(&result,
+		`SELECT sum(d.precip_um) as precip, sum(d.evap_um) as evap
+				FROM datapoint d
+				LEFT JOIN tracked_location t on t.id = d.location_id
+				WHERE datetime(d.end) > datetime('now', '-7 days')
+				AND t.lat_dd = $1 AND t.lon_dd = $2
+				`, normLat, normLon)
+	if err != nil {
+		h.obs.Log.Error().Err(err).Msg("Unable to load data")
+		return c.Status(500).SendString("Unable to load data")
+	}
+	result.NumDays = 7
+	msg := fmt.Sprintf("For %s, %s: precip=%d evap=%d",
+		normLat, normLon, result.Precip, result.Evap)
+	h.obs.Log.Info().Msg(msg)
+	return c.Status(200).SendString(msg)
 }

@@ -81,9 +81,9 @@ func (h *Handler) OpenDB() *sqlx.DB {
 	return h.db
 }
 
-// GetLocationPage returns a list of up to 100 TrackedLocation objects which need to have data
+// LocationPage returns a list of up to 100 TrackedLocation objects which need to have data
 // loaded for the given time period.
-func (h *Handler) GetLocationPage(minUnseenID int, start time.Time, end time.Time) []TrackedLocation {
+func (h *Handler) LocationPage(minUnseenID int, start time.Time, end time.Time) []TrackedLocation {
 	h.ensureOpen()
 	timer := prometheus.NewTimer(h.metrics.locationPageDuration)
 	defer timer.ObserveDuration()
@@ -202,8 +202,8 @@ func (h *Handler) SaveLocations(locations []TrackedLocation) {
 	}
 }
 
-// GetLocationCount returns the number of rows in tracked_location table
-func (h *Handler) GetLocationCount() (int, error) {
+// LocationCount returns the number of rows in tracked_location table
+func (h *Handler) LocationCount() (int, error) {
 	h.ensureOpen()
 
 	var count int
@@ -215,8 +215,8 @@ func (h *Handler) GetLocationCount() (int, error) {
 	return count, nil
 }
 
-// GetDatapointCount returns the number of rows in datapoint table matching the given period
-func (h *Handler) GetDatapointCount(start time.Time, end time.Time) (int, error) {
+// DatapointCount returns the number of rows in datapoint table matching the given period
+func (h *Handler) DatapointCount(start time.Time, end time.Time) (int, error) {
 	h.ensureOpen()
 
 	var count int

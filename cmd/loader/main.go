@@ -161,7 +161,7 @@ func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database
 	// load all tracked locations, in batches
 	handler.OpenDB()
 	minUnseenID := 0
-	locations := handler.GetLocationPage(minUnseenID, start, end)
+	locations := handler.LocationPage(minUnseenID, start, end)
 	for len(locations) > 0 {
 		// because of `order by` in sql query, I'm assuming slice will also be ordered properly
 		minID, maxID := locations[0].ID, locations[len(locations)-1].ID
@@ -181,7 +181,7 @@ func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database
 		}
 
 		//load next page
-		locations = handler.GetLocationPage(minUnseenID, start, end)
+		locations = handler.LocationPage(minUnseenID, start, end)
 	}
 	obs.Log.Info().Msg("Received empty page from DB, we must be done. See ya!")
 }
@@ -232,8 +232,8 @@ func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 		24, 0, 0, 0, time.UTC)
 	log := obs.Log.With().Time("start", start).Time("end", end).Logger()
 	log.Debug().Msgf("Starting health check to %s", url)
-	//numLocations := handler.GetLocationCount()
-	numDatapoints, err := handler.GetDatapointCount(start, end)
+	//numLocations := handler.LocationCount()
+	numDatapoints, err := handler.DatapointCount(start, end)
 	if err != nil {
 		obs.ReportError(err, "Unable to get datapoint count")
 		numDatapoints = 0

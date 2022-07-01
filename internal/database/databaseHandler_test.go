@@ -48,7 +48,7 @@ func TestHandler_SaveLocations(t *testing.T) {
 
 	start, _ := time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
 	end, _ := time.Parse(time.RFC3339, "2022-03-28T00:00:00Z")
-	locations := handler.GetLocationPage(0, start, end)
+	locations := handler.LocationPage(0, start, end)
 	for _, loc := range locations {
 		match := false
 		for _, testLoc := range testLocations {
@@ -71,7 +71,7 @@ func TestHandler_GetLocationPage(t *testing.T) {
 	// return empty page when datapoint with matching time period has already been collected
 	start, _ := time.Parse(time.RFC3339, "2022-03-25T00:00:00Z")
 	end, _ := time.Parse(time.RFC3339, "2022-03-26T00:00:00Z")
-	locations := handler.GetLocationPage(0, start, end)
+	locations := handler.LocationPage(0, start, end)
 	if len(locations) != 0 {
 		t.Errorf("Expected 0 locations, got: %d", len(locations))
 	}
@@ -79,7 +79,7 @@ func TestHandler_GetLocationPage(t *testing.T) {
 	// return locations if existing datapoints were collected > 3 hours ago
 	start, _ = time.Parse(time.RFC3339, "2022-03-26T00:00:00Z")
 	end, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
-	locations = handler.GetLocationPage(0, start, end)
+	locations = handler.LocationPage(0, start, end)
 	if len(locations) != len(testLocations) {
 		t.Errorf("Expected %d locations for recollection, got: %d", len(testLocations), len(locations))
 	}
@@ -87,7 +87,7 @@ func TestHandler_GetLocationPage(t *testing.T) {
 	// return locations if no datapoints have been collected
 	start, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
 	end, _ = time.Parse(time.RFC3339, "2022-03-28T00:00:00Z")
-	locations = handler.GetLocationPage(0, start, end)
+	locations = handler.LocationPage(0, start, end)
 	if len(locations) != len(testLocations) {
 		t.Errorf("Expected %d locations for new collection, got: %d", len(testLocations), len(locations))
 	}
@@ -96,7 +96,7 @@ func TestHandler_GetLocationPage(t *testing.T) {
 func TestHandler_GetLocationCount(t *testing.T) {
 	handler, _ := setupConnection()
 
-	count, err := handler.GetLocationCount()
+	count, err := handler.LocationCount()
 	if err != nil {
 		t.Error(err)
 	} else if count != 0 {
@@ -105,7 +105,7 @@ func TestHandler_GetLocationCount(t *testing.T) {
 
 	handler.SaveLocations(testLocations)
 
-	count, err = handler.GetLocationCount()
+	count, err = handler.LocationCount()
 	if err != nil {
 		t.Error(err)
 	} else if count != len(testLocations) {
@@ -118,7 +118,7 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 
 	start, _ := time.Parse(time.RFC3339, "2022-03-26T00:00:00Z")
 	end, _ := time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
-	count, err := handler.GetDatapointCount(start, end)
+	count, err := handler.DatapointCount(start, end)
 	if err != nil {
 		t.Error(err)
 	} else if count != 0 {
@@ -128,7 +128,7 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 	handler.SaveLocations(testLocations)
 	handler.SaveDatapoints(testDatapoints)
 
-	count, err = handler.GetDatapointCount(start, end)
+	count, err = handler.DatapointCount(start, end)
 	if err != nil {
 		t.Error(err)
 	} else if count != 2 {
@@ -137,7 +137,7 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 
 	start, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
 	end, _ = time.Parse(time.RFC3339, "2022-03-28T00:00:00Z")
-	count, err = handler.GetDatapointCount(start, end)
+	count, err = handler.DatapointCount(start, end)
 	if err != nil {
 		t.Error(err)
 	} else if count != 0 {
