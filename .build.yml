@@ -1,0 +1,6 @@
+image: 'debian/stable'
+packages: ['build-essential']
+sources: ['https//git.sr.ht/~ethanmdavidson/when2water']
+tasks:
+  - test: |
+    make test
