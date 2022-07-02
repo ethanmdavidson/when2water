@@ -17,8 +17,10 @@ test: check phony
 
 build: phony
 	mkdir -p bin
-	go build -trimpath --tags="sqlite_foreign_keys sqlite_omit_load_extension" \
+	go build -trimpath --tags="sqlite_foreign_keys,sqlite_omit_load_extension" \
 		-ldflags="-s -w" -o=./bin/ ./cmd/...
+	# Executable Sizes:
+	du -h bin/*
 
 run: build phony
 	./bin/loader -debug -pretty -daemon=false

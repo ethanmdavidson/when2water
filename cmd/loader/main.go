@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha1"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -310,24 +312,36 @@ func uploadToBucket(obs *observe.Observer, filename string) error {
 		}
 	}(file)
 
-	// would be nice to checksum the file for extra safety, but I'm skipping
-	// that for now since I just don't feel like doing it!
+	//checksum
+	hash := sha1.New()
+	_, err = io.Copy(hash, file)
+	if err != nil {
+		obs.ReportErrorf(err, "Failed to calculate hash of %s", filename)
+	}
+	checksum := string(hash.Sum(nil))
+	obs.Log.Debug().Msgf("File %s has sha1 %s", filename, checksum)
+
 	uploadCtx, uploadCancel := context.WithTimeout(context.Background(), 90*time.Second)
 	response, err := client.PutObject(uploadCtx, &s3.PutObjectInput{
-		Bucket: aws.String("when2water"),
-		Key:    aws.String(filename),
-		Body:   file,
+		Bucket:       aws.String("when2water"),
+		Key:          aws.String(filename),
+		Body:         file,
+		ChecksumSHA1: aws.String(checksum),
 	})
 	uploadCancel()
 	if err != nil {
 		return err
 	}
 
-	etag := ""
-	if response != nil && response.ETag != nil {
-		etag = *response.ETag
+	respChecksum := ""
+	if response != nil && response.ChecksumSHA1 != nil {
+		respChecksum = *response.ChecksumSHA1
 	}
-	obs.Log.Info().Msgf("Uploaded object, got ETag: %s", etag)
+	if respChecksum != checksum {
+		// at some point I should add some retry logic for this case
+		return fmt.Errorf("checksum didn't match. Expected %s, got %s", checksum, respChecksum)
+	}
+	obs.Log.Info().Msgf("Uploaded object, got matching sha1 %s", respChecksum)
 	return nil
 }
 

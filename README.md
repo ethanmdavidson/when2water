@@ -100,10 +100,12 @@ user([user]);
 subgraph fly.io?
   server[[api server]];
 end
+backblaze[BackBlaze B2]
 
 nws -- forecast data --> loader;
 loader --> database;
-database -. copied daily .-> server;
+database -. copied daily .-> backblaze;
+backblaze -. copied daily .-> server;
 
 subgraph internet;
   %% this subgraph is really just here to make the diagram
