@@ -2,7 +2,7 @@ image: 'debian/stable'
 packages: ['build-essential']
 sources: ['https://git.sr.ht/~ethanmdavidson/when2water']
 tasks:
-  - setup: |
+  - setup_go: |
       goHost='https://go.dev/dl/';
       goVersion='1.18.3';
       goFile="go${goVersion}.linux-amd64.tar.gz";
@@ -16,12 +16,19 @@ tasks:
         exit 2;
       fi
       sudo tar -C /usr/local -xf "$goFile"
-      export PATH="$PATH:/usr/local/go/bin:/home/build/go/bin"
-      go version
+      echo 'export PATH="$PATH:/usr/local/go/bin:/home/build/go/bin"' >> .buildenv
 
+  - setup_tools: |
       go install honnef.co/go/tools/cmd/staticcheck@latest
 
   - test: |
-      export PATH="$PATH:/usr/local/go/bin:/home/build/go/bin"
       cd when2water
       make test
+
+  - build: |
+      cd when2water
+      make build
+
+artifacts: [
+  'when2water/bin/loader',
+  'when2water/bin/server']
