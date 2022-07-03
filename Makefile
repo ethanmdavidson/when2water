@@ -13,7 +13,9 @@ check: phony
 # these are more exhaustive checks that take longer to run
 test: check phony
 	go test -cover -race ./...
-	./scripts/fuzzAll.sh 2
+
+fuzz: test phony
+	./scripts/fuzzAll.sh 5
 
 build: phony
 	mkdir -p bin
