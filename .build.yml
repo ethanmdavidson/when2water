@@ -16,12 +16,12 @@ tasks:
         exit 2;
       fi
       sudo tar -C /usr/local -xf "$goFile"
-      export PATH="$PATH:/usr/local/go/bin"
+      export PATH="$PATH:/usr/local/go/bin:/home/build/go/bin"
       go version
 
       go install honnef.co/go/tools/cmd/staticcheck@latest
 
   - test: |
-      export PATH="$PATH:/usr/local/go/bin"
+      export PATH="$PATH:/usr/local/go/bin:/home/build/go/bin"
       cd when2water
       make test
