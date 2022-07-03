@@ -1,6 +1,27 @@
 image: 'debian/stable'
 packages: ['build-essential']
-sources: ['https//git.sr.ht/~ethanmdavidson/when2water']
+sources: ['https://git.sr.ht/~ethanmdavidson/when2water']
 tasks:
+  - setup: |
+      goHost='https://go.dev/dl/';
+      goVersion='1.18.3';
+      goFile="go${goVersion}.linux-amd64.tar.gz";
+      goShaExpected='956f8507b302ab0bb747613695cdae10af99bbd39a90cae522b7c0302cc27245';
+
+      curl -OsSL "${goHost}${goFile}";
+      goShaReceived=$(sha256sum "$goFile");
+      if ! echo "$goShaReceived" | grep -E "^$goShaExpected\s*$goFile\$" ; then
+        echo "Expected sha256 ${goShaExpected}, got ${goShaReceived}";
+        echo "Aborting!"
+        exit 2;
+      fi
+      sudo tar -C /usr/local -xf "$goFile"
+      export PATH="$PATH:/usr/local/go/bin"
+      go version
+
+      go install honnef.co/go/tools/cmd/staticcheck@latest
+
   - test: |
-    make test
+      export PATH="$PATH:/usr/local/go/bin"
+      cd when2water
+      make test
