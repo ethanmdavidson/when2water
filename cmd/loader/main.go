@@ -318,7 +318,7 @@ func uploadToBucket(obs *observe.Observer, filename string) error {
 	if err != nil {
 		obs.ReportErrorf(err, "Failed to calculate hash of %s", filename)
 	}
-	checksum := string(hash.Sum(nil))
+	checksum := fmt.Sprintf("%x", hash.Sum(nil))
 	obs.Log.Debug().Msgf("File %s has sha1 %s", filename, checksum)
 
 	uploadCtx, uploadCancel := context.WithTimeout(context.Background(), 90*time.Second)
