@@ -13,10 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/go-co-op/gocron"
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
@@ -24,6 +20,10 @@ import (
 	"github.com/machinerychorus/when2water/internal/observe"
 	"github.com/pkg/errors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	_ "github.com/rclone/rclone/backend/b2"
+	_ "github.com/rclone/rclone/backend/local"
+	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/fs/operations"
 )
 
 /** This daemon will query data from various APIs and save it into the database.
@@ -269,37 +269,16 @@ func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 	log.Info().Msg("health check passed")
 }
 
-// uploadToBucket uploads the given file to S3 compatible storage.
-// Credentials will be loaded from environment variables S3_ACCESS_KEY_ID and
-// S3_SECRET_ACCESS_KEY, if either of those aren't found an error will be
-// returned. Target endpoint and bucket are currently hardcoded, but I
-// plan on making this more flexible at some point.
+// uploadToBucket copies the given local file to any remote backend supported
+// by rclone. rclone is used to copy the local file to the backend named "W2W",
+// so that backend will need to be present either in the rclone config file
+// or by setting environment variables. For example, to upload to BackBlaze B2,
+// set the following env vars:
+// RCLONE_CONFIG_W2W_TYPE=b2
+// RCLONE_CONFIG_W2W_ACCOUNT=<App Key ID>
+// RCLONE_CONFIG_W2W_KEY=<App Key Secret>
 func uploadToBucket(obs *observe.Observer, filename string) error {
 	obs.Log.Debug().Msg("Attempting upload")
-	accessKey := strings.TrimSpace(os.Getenv("S3_ACCESS_KEY_ID"))
-	secretKey := strings.TrimSpace(os.Getenv("S3_SECRET_ACCESS_KEY"))
-	if accessKey == "" {
-		return errors.New("S3_ACCESS_KEY_ID is not set, cannot upload")
-	}
-	if secretKey == "" {
-		return errors.New("S3_SECRET_ACCESS_KEY is not set, cannot upload")
-	}
-
-	customResolverFunc := func(service, region string, options ...interface{}) (aws.Endpoint, error) {
-		return aws.Endpoint{
-			URL:               "https://s3.us-west-004.backblazeb2.com",
-			HostnameImmutable: true,
-		}, nil
-	}
-
-	cfg, err := config.LoadDefaultConfig(context.TODO(),
-		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(accessKey, secretKey, "")),
-		config.WithEndpointResolverWithOptions(aws.EndpointResolverWithOptionsFunc(customResolverFunc)),
-	)
-	if err != nil {
-		return err
-	}
-	client := s3.NewFromConfig(cfg)
 
 	file, err := os.Open(filename)
 	if err != nil {
@@ -321,27 +300,23 @@ func uploadToBucket(obs *observe.Observer, filename string) error {
 	checksum := fmt.Sprintf("%x", hash.Sum(nil))
 	obs.Log.Debug().Msgf("File %s has sha1 %s", filename, checksum)
 
+	fsrc, err := fs.NewFs(context.TODO(), ".")
+	if err != nil {
+		return errors.Wrap(err, "Unable to open rclone fs for local")
+	}
+	fdst, err := fs.NewFs(context.TODO(), "w2w:when2water")
+	if err != nil {
+		return errors.Wrap(err, "Unable to open rclone fs for remote")
+	}
+
 	uploadCtx, uploadCancel := context.WithTimeout(context.Background(), 90*time.Second)
-	response, err := client.PutObject(uploadCtx, &s3.PutObjectInput{
-		Bucket:       aws.String("when2water"),
-		Key:          aws.String(filename),
-		Body:         file,
-		ChecksumSHA1: aws.String(checksum),
-	})
+	err = operations.CopyFile(uploadCtx, fdst, fsrc, filename, filename)
 	uploadCancel()
 	if err != nil {
 		return err
 	}
 
-	respChecksum := ""
-	if response != nil && response.ChecksumSHA1 != nil {
-		respChecksum = *response.ChecksumSHA1
-	}
-	if respChecksum != checksum {
-		// at some point I should add some retry logic for this case
-		return fmt.Errorf("checksum didn't match. Expected %s, got %s", checksum, respChecksum)
-	}
-	obs.Log.Info().Msgf("Uploaded object, got matching sha1 %s", respChecksum)
+	obs.Log.Info().Msgf("Uploaded object")
 	return nil
 }
 

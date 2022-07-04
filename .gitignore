@@ -7,8 +7,7 @@ bin
 **/testdata/
 
 # when2water crap
-when2water.db
-when2water.db-shm
-when2water.db-wal
-when2waterBackup.db
-when2waterBackup.db.gz
+when2water*.db
+when2water*.db-shm
+when2water*.db-wal
+when2water*.db.gz
