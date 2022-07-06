@@ -51,7 +51,7 @@ func main() {
 	}(dbHandler)
 
 	app := fiber.New(fiber.Config{
-		Prefork:      true,
+		Prefork:      false,
 		ServerHeader: "when2water",
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: 5 * time.Second,
