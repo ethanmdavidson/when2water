@@ -270,7 +270,7 @@ func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 }
 
 // uploadToBucket copies the given local file to any remote backend supported
-// by rclone. rclone is used to copy the local file to the backend named "W2W",
+// by rclone. rclone is used to copy the local file to the backend named "w2w",
 // so that backend will need to be present either in the rclone config file
 // or by setting environment variables. For example, to upload to BackBlaze B2,
 // set the following env vars:

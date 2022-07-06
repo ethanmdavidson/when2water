@@ -2,20 +2,21 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/goccy/go-json"
+	"github.com/gofiber/adaptor/v2"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/limiter"
-	"github.com/gofiber/fiber/v2/middleware/timeout"
 	"github.com/jmoiron/sqlx"
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/observe"
 	_ "github.com/mattn/go-sqlite3"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 func main() {
@@ -50,19 +51,29 @@ func main() {
 		JSONEncoder:  json.Marshal,
 	})
 	app.Use(limiter.New(limiter.Config{
-		Max:        15,
-		Expiration: 30 * time.Second,
+		Max:        30,
+		Expiration: 60 * time.Second,
 	}))
 
+	m := initMetrics(obs.Prom)
+	app.Get("/metrics", adaptor.HTTPHandler(promhttp.HandlerFor(obs.Prom, promhttp.HandlerOpts{
+		EnableOpenMetrics: true,
+	})))
+
 	app.Get("/", func(c *fiber.Ctx) error {
+		start := time.Now()
+		defer m.collect(start, "/", c)
+
 		return c.SendString("Hello water!")
 	})
-	app.Get("/:zipCode", func(c *fiber.Ctx) error {
+	app.Get("/data/:zipCode", func(c *fiber.Ctx) error {
+		start := time.Now()
+		defer m.collect(start, "/data/:zipCode", c)
 		zipCode := c.Params("zipCode")
 		return c.SendString("You requested data for zipcode " +
 			zipCode + ", unfortunately this feature is not yet implemented.")
 	})
-	app.Get("/:lat/:lon", timeout.New(reqHandler.rollingSumsForLatLon, 5*time.Second))
+	app.Get("/data/:lat/:lon", reqHandler.rollingSumsForLatLon(m))
 
 	err := app.Listen(":3000")
 	if err != nil {
@@ -83,38 +94,46 @@ type RollingSum struct {
 	NumDays int
 }
 
-func (h *handler) rollingSumsForLatLon(c *fiber.Ctx) error {
-	lat := c.Params("lat")
-	lon := c.Params("lon")
-	normLat, err := database.NormalizeLat(lat)
-	if err != nil {
-		h.obs.Log.Debug().Err(err).Msgf("Invalid lat '%s'", lat)
-		return c.Status(400).SendString("Invalid lat " + lat)
-	}
-	normLon, err := database.NormalizeLon(lon)
-	if err != nil {
-		h.obs.Log.Debug().Err(err).Msgf("Invalid lon '%s'", lon)
-		return c.Status(400).SendString("Invalid lon " + lon)
-	}
+func (h *handler) rollingSumsForLatLon(m *metrics) func(c *fiber.Ctx) error {
+	return func(c *fiber.Ctx) error {
+		start := time.Now()
+		defer m.collect(start, "/data/:lat/:lon", c)
+		lat := c.Params("lat")
+		lon := c.Params("lon")
+		normLat, err := database.NormalizeLat(lat)
+		if err != nil {
+			h.obs.Log.Debug().Err(err).Msgf("Invalid lat '%s'", lat)
+			return c.Status(400).SendString("Invalid lat " + lat)
+		}
+		normLon, err := database.NormalizeLon(lon)
+		if err != nil {
+			h.obs.Log.Debug().Err(err).Msgf("Invalid lon '%s'", lon)
+			return c.Status(400).SendString("Invalid lon " + lon)
+		}
 
-	var result RollingSum
-	// this query is pretty bad. Results should be precomputed and saved in the
-	// tracked_location table (or maybe a whole new table?) so that we can get
-	// the sums with a simple indexed select.
-	err = h.db.Get(&result,
-		`SELECT sum(d.precip_um) as precip, sum(d.evap_um) as evap
-				FROM datapoint d
-				LEFT JOIN tracked_location t on t.id = d.location_id
-				WHERE datetime(d.end) > datetime('now', '-7 days')
-				AND t.lat_dd = $1 AND t.lon_dd = $2
-				`, normLat, normLon)
-	if err != nil {
-		h.obs.Log.Error().Err(err).Msg("Unable to load data")
-		return c.Status(500).SendString("Unable to load data")
+		var result RollingSum
+		// this query is pretty bad. Results should be precomputed and saved in the
+		// tracked_location table (or maybe a whole new table?) so that we can get
+		// the sums with a simple indexed select.
+		// could also try a prepared statement?
+		err = h.db.Get(&result,
+			`SELECT sum(d.precip_um) as precip, sum(d.evap_um) as evap
+					FROM datapoint d
+					LEFT JOIN tracked_location t on t.id = d.location_id
+					WHERE datetime(d.end) > datetime('now', '-7 days')
+					AND t.lat_dd = $1 AND t.lon_dd = $2
+					`, normLat, normLon)
+		if err != nil {
+			h.obs.Log.Error().Err(err).Msg("Unable to load data")
+			return c.Status(500).SendString("Unable to load data")
+		}
+		result.NumDays = 7
+		return c.Status(200).JSON(result)
 	}
-	result.NumDays = 7
-	msg := fmt.Sprintf("For %s, %s: precip=%d evap=%d",
-		normLat, normLon, result.Precip, result.Evap)
-	h.obs.Log.Info().Msg(msg)
-	return c.Status(200).SendString(msg)
+}
+
+func (m * metrics) collect(startTime time.Time, path string, c *fiber.Ctx) {
+	statusCode := strconv.Itoa(c.Response().StatusCode())
+	elapsed := float64(time.Since(startTime).Nanoseconds()) / 1000000000
+	m.requestDuration.WithLabelValues(statusCode, c.Method(), path).Observe(elapsed)
 }
