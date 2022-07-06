@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
 	"os"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"github.com/goccy/go-json"
 	"github.com/gofiber/adaptor/v2"
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/compress"
 	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/jmoiron/sqlx"
 	"github.com/machinerychorus/when2water/internal/common"
@@ -18,6 +20,12 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
+
+//go:embed static/index.html
+var index string
+// use versionString as ETag for all static responses, since they are embedded in the
+// executable they will only change when new revision is deployed.
+var ETag string = common.VersionString[:16] //don't need full 40, first 16 should be more than enough
 
 func main() {
 	debug := flag.Bool("debug", false, "sets log level to debug")
@@ -54,6 +62,9 @@ func main() {
 		Max:        30,
 		Expiration: 60 * time.Second,
 	}))
+	app.Use(compress.New(compress.Config{
+		Level: compress.LevelBestSpeed,
+	}))
 
 	m := initMetrics(obs.Prom)
 	app.Get("/metrics", adaptor.HTTPHandler(promhttp.HandlerFor(obs.Prom, promhttp.HandlerOpts{
@@ -64,11 +75,21 @@ func main() {
 		start := time.Now()
 		defer m.collect(start, "/", c)
 
-		return c.SendString("Hello water!")
+		etag := c.Get(fiber.HeaderIfNoneMatch)
+		if etag == ETag {
+			return c.SendStatus(304)
+		}
+
+		header := &c.Response().Header
+		header.Set(fiber.HeaderContentType, "text/html; charset=utf-8")
+		header.Set(fiber.HeaderCacheControl, "max-age=86400")
+		header.Set(fiber.HeaderETag, ETag)
+		return c.Status(200).SendString(index)
 	})
 	app.Get("/data/:zipCode", func(c *fiber.Ctx) error {
 		start := time.Now()
 		defer m.collect(start, "/data/:zipCode", c)
+
 		zipCode := c.Params("zipCode")
 		return c.SendString("You requested data for zipcode " +
 			zipCode + ", unfortunately this feature is not yet implemented.")
@@ -98,6 +119,7 @@ func (h *handler) rollingSumsForLatLon(m *metrics) func(c *fiber.Ctx) error {
 	return func(c *fiber.Ctx) error {
 		start := time.Now()
 		defer m.collect(start, "/data/:lat/:lon", c)
+
 		lat := c.Params("lat")
 		lon := c.Params("lon")
 		normLat, err := database.NormalizeLat(lat)
@@ -128,12 +150,18 @@ func (h *handler) rollingSumsForLatLon(m *metrics) func(c *fiber.Ctx) error {
 			return c.Status(500).SendString("Unable to load data")
 		}
 		result.NumDays = 7
+
+		header := &c.Response().Header
+		header.Set(fiber.HeaderContentType, "application/json; charset=utf-8")
+		header.Set(fiber.HeaderCacheControl, "max-age=86400")
 		return c.Status(200).JSON(result)
 	}
 }
 
 func (m * metrics) collect(startTime time.Time, path string, c *fiber.Ctx) {
-	statusCode := strconv.Itoa(c.Response().StatusCode())
 	elapsed := float64(time.Since(startTime).Nanoseconds()) / 1000000000
-	m.requestDuration.WithLabelValues(statusCode, c.Method(), path).Observe(elapsed)
+	statusCode := strconv.Itoa(c.Response().StatusCode())
+	method := c.Method()
+	m.requestDuration.WithLabelValues(statusCode, method, path).Observe(elapsed)
+	m.requestsTotal.WithLabelValues(statusCode, method, path).Inc()
 }

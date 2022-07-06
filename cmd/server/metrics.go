@@ -45,33 +45,20 @@ func initMetrics(registry *prometheus.Registry) *metrics {
 			Help:        "Duration of all HTTP requests by status code, method and path.",
 			Buckets: []float64{
 				0.000001, // 1µs
-				0.000003,
 				0.000005,
-				0.000008,
 				0.00001, // 10µs
-				0.00003,
 				0.00005,
-				0.00008,
 				0.0001, // 100µs
-				0.0003,
 				0.0005,
-				0.0008,
 				0.001, // 1ms
-				0.003,
 				0.005,
-				0.008,
 				0.01, // 10ms
-				0.03,
 				0.05,
-				0.08,
 				0.1, // 100 ms
-				0.3,
 				0.5,
-				0.8,
 				1.0, // 1s
 				5.0,
 				10.0, // 10s
-				15.0,
 				30.0,
 			},
 		}, []string{"status_code", "method", "path"},
