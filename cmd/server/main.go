@@ -30,7 +30,7 @@ var style string
 
 // use versionString as ETag for all static responses, since they are embedded in the
 // executable they will only change when new revision is deployed.
-var ETag string = common.VersionString[:16] //don't need full 40, first 16 should be more than enough
+var etag string = common.VersionString[:16] //don't need full 40, first 16 should be more than enough
 
 // use startup time as LastModified time for all static assets
 var lastModified string = time.Now().In(time.UTC).Format(time.RFC1123)
@@ -82,7 +82,7 @@ func main() {
 	})))
 
 	app.Get(reqHandler.index("/"))
-	app.Get(reqHandler.waterCss("/water.v2.1.1.min.css"))
+	app.Get(reqHandler.waterCSS("/water.v2.1.1.min.css"))
 	app.Get(reqHandler.rollingSumsForZipCode("/data/:zipCode"))
 	app.Get(reqHandler.rollingSumsForLatLon("/data/:lat/:lon"))
 
@@ -112,8 +112,8 @@ func (h *handler) index(path string) (string, fiber.Handler) {
 		start := time.Now()
 		defer h.m.collect(start, path, c)
 
-		etag := c.Get(fiber.HeaderIfNoneMatch)
-		if etag == ETag {
+		reqETag := c.Get(fiber.HeaderIfNoneMatch)
+		if reqETag == etag {
 			return c.SendStatus(304)
 		}
 
@@ -121,18 +121,18 @@ func (h *handler) index(path string) (string, fiber.Handler) {
 		header.Set(fiber.HeaderContentType, "text/html; charset=utf-8")
 		header.Set(fiber.HeaderLastModified, lastModified)
 		header.Set(fiber.HeaderCacheControl, "max-age=86400")
-		header.Set(fiber.HeaderETag, ETag)
+		header.Set(fiber.HeaderETag, etag)
 		return c.Status(200).SendString(index)
 	}
 }
 
-func (h *handler) waterCss(path string) (string, fiber.Handler) {
+func (h *handler) waterCSS(path string) (string, fiber.Handler) {
 	return path, func(c *fiber.Ctx) error {
 		start := time.Now()
 		defer h.m.collect(start, path, c)
 
-		etag := c.Get(fiber.HeaderIfNoneMatch)
-		if etag == ETag {
+		reqETag := c.Get(fiber.HeaderIfNoneMatch)
+		if reqETag == etag {
 			return c.SendStatus(304)
 		}
 
@@ -141,7 +141,7 @@ func (h *handler) waterCss(path string) (string, fiber.Handler) {
 		header.Set(fiber.HeaderLastModified, lastModified)
 		// very long max-age is used because cache-busting happens via url change
 		header.Set(fiber.HeaderCacheControl, "max-age=31536000")
-		header.Set(fiber.HeaderETag, ETag)
+		header.Set(fiber.HeaderETag, etag)
 		return c.Status(200).SendString(style)
 	}
 }
@@ -175,7 +175,7 @@ func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 		FROM datapoint d
 		LEFT JOIN tracked_location t on t.id = d.location_id
 		WHERE datetime(d.end) > datetime('now', '-7 days')
-		AND t.lat_dd = $1 AND t.lon_dd = $2
+		AND t.lat_dd = ? AND t.lon_dd = ?
 	`)
 	if err != nil {
 		panic(err)

@@ -94,9 +94,9 @@ func (h *Handler) LocationPage(minUnseenID int, start time.Time, end time.Time) 
 		`SELECT t.id, t.lat_dd, t.lon_dd FROM tracked_location t
                     LEFT JOIN datapoint d on
                         t.id = d.location_id
-                        and d.start = $1
-                         and d.end = $2
-                    WHERE t.id >= $3 and (d.id is null or datetime(d.collected) < datetime('now', '-3 hours') )
+                        and d.start = ?
+                         and d.end = ?
+                    WHERE t.id >= ? and (d.id is null or datetime(d.collected) < datetime('now', '-3 hours') )
 					 order by t.id limit 100`,
 		start.Format(time.RFC3339), end.Format(time.RFC3339), minUnseenID)
 	if err != nil {
@@ -220,7 +220,7 @@ func (h *Handler) DatapointCount(start time.Time, end time.Time) (int, error) {
 	h.ensureOpen()
 
 	var count int
-	err := h.db.Get(&count, `SELECT count(*) from datapoint where start=$1 and end=$2`,
+	err := h.db.Get(&count, `SELECT count(*) from datapoint where start=? and end=?`,
 		start.Format(time.RFC3339), end.Format(time.RFC3339))
 	if err != nil {
 		return 0, err
@@ -280,7 +280,7 @@ func (h *Handler) BackupTo(filename string) error {
 
 	h.ensureOpen()
 	// `vacuum into` is used as a simple way to create the backup
-	_, err = h.db.Exec(`VACUUM INTO $1`, filename)
+	_, err = h.db.Exec(`VACUUM INTO ?`, filename)
 	if err != nil {
 		return errors.Wrap(err, "vacuum failed")
 	}
