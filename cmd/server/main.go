@@ -51,6 +51,9 @@ func main() {
 	}(dbHandler)
 
 	app := fiber.New(fiber.Config{
+		// prefork is disabled for now since it causes problems with metrics
+		// collection, and depending on what hardware I end up running the server
+		// on, prefork might not make much of a difference. I'll revisit this in the future
 		Prefork:      false,
 		ServerHeader: "when2water",
 		ReadTimeout:  5 * time.Second,
