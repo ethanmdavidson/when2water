@@ -23,9 +23,17 @@ import (
 
 //go:embed static/index.html
 var index string
+
+// when this changes, make sure to change the url path as well, for cache busting
+//go:embed static/water.v2.1.1.min.css
+var style string
+
 // use versionString as ETag for all static responses, since they are embedded in the
 // executable they will only change when new revision is deployed.
 var ETag string = common.VersionString[:16] //don't need full 40, first 16 should be more than enough
+
+// use startup time as LastModified time for all static assets
+var lastModified string = time.Now().In(time.UTC).Format(time.RFC1123)
 
 func main() {
 	debug := flag.Bool("debug", false, "sets log level to debug")
@@ -42,7 +50,7 @@ func main() {
 
 	dbHandler := database.NewHandler(database.DefaultConnection, "&mode=ro&immutable=true", baseObserver)
 	db := dbHandler.OpenDB()
-	reqHandler := handler{db: db, obs: obs}
+	reqHandler := newHandler(db, obs)
 	defer func(handler *database.Handler) {
 		err := handler.Close()
 		if err != nil {
@@ -69,35 +77,14 @@ func main() {
 		Level: compress.LevelBestSpeed,
 	}))
 
-	m := initMetrics(obs.Prom)
 	app.Get("/metrics", adaptor.HTTPHandler(promhttp.HandlerFor(obs.Prom, promhttp.HandlerOpts{
 		EnableOpenMetrics: true,
 	})))
 
-	app.Get("/", func(c *fiber.Ctx) error {
-		start := time.Now()
-		defer m.collect(start, "/", c)
-
-		etag := c.Get(fiber.HeaderIfNoneMatch)
-		if etag == ETag {
-			return c.SendStatus(304)
-		}
-
-		header := &c.Response().Header
-		header.Set(fiber.HeaderContentType, "text/html; charset=utf-8")
-		header.Set(fiber.HeaderCacheControl, "max-age=86400")
-		header.Set(fiber.HeaderETag, ETag)
-		return c.Status(200).SendString(index)
-	})
-	app.Get("/data/:zipCode", func(c *fiber.Ctx) error {
-		start := time.Now()
-		defer m.collect(start, "/data/:zipCode", c)
-
-		zipCode := c.Params("zipCode")
-		return c.SendString("You requested data for zipcode " +
-			zipCode + ", unfortunately this feature is not yet implemented.")
-	})
-	app.Get("/data/:lat/:lon", reqHandler.rollingSumsForLatLon(m))
+	app.Get(reqHandler.index("/"))
+	app.Get(reqHandler.waterCss("/water.v2.1.1.min.css"))
+	app.Get(reqHandler.rollingSumsForZipCode("/data/:zipCode"))
+	app.Get(reqHandler.rollingSumsForLatLon("/data/:lat/:lon"))
 
 	err := app.Listen(":3000")
 	if err != nil {
@@ -108,6 +95,70 @@ func main() {
 type handler struct {
 	db  *sqlx.DB
 	obs *observe.Observer
+	m   *metrics
+}
+
+func newHandler(db *sqlx.DB, obs *observe.Observer) *handler {
+	return &handler{
+		db:  db,
+		obs: obs,
+		m:   initMetrics(obs.Prom),
+	}
+}
+
+func (h *handler) index(path string) (string, fiber.Handler) {
+
+	return path, func(c *fiber.Ctx) error {
+		start := time.Now()
+		defer h.m.collect(start, path, c)
+
+		etag := c.Get(fiber.HeaderIfNoneMatch)
+		if etag == ETag {
+			return c.SendStatus(304)
+		}
+
+		header := &c.Response().Header
+		header.Set(fiber.HeaderContentType, "text/html; charset=utf-8")
+		header.Set(fiber.HeaderLastModified, lastModified)
+		header.Set(fiber.HeaderCacheControl, "max-age=86400")
+		header.Set(fiber.HeaderETag, ETag)
+		return c.Status(200).SendString(index)
+	}
+}
+
+func (h *handler) waterCss(path string) (string, fiber.Handler) {
+	return path, func(c *fiber.Ctx) error {
+		start := time.Now()
+		defer h.m.collect(start, path, c)
+
+		etag := c.Get(fiber.HeaderIfNoneMatch)
+		if etag == ETag {
+			return c.SendStatus(304)
+		}
+
+		header := &c.Response().Header
+		header.Set(fiber.HeaderContentType, "text/css; charset=utf-8")
+		header.Set(fiber.HeaderLastModified, lastModified)
+		// very long max-age is used because cache-busting happens via url change
+		header.Set(fiber.HeaderCacheControl, "max-age=31536000")
+		header.Set(fiber.HeaderETag, ETag)
+		return c.Status(200).SendString(style)
+	}
+}
+
+func (h *handler) rollingSumsForZipCode(path string) (string, fiber.Handler) {
+	return path, func(c *fiber.Ctx) error {
+		start := time.Now()
+		defer h.m.collect(start, path, c)
+
+		zipCode := c.Params("zipCode")
+		header := &c.Response().Header
+		header.Set(fiber.HeaderContentType, "application/json; charset=utf-8")
+		//header.Set(fiber.HeaderLastModified, lastModified)
+		header.Set(fiber.HeaderCacheControl, "max-age=86400")
+		return c.JSON("You requested data for zipcode " +
+			zipCode + ", unfortunately this feature is not yet implemented.")
+	}
 }
 
 // RollingSum is a struct containing the sum of precipitation and
@@ -118,10 +169,10 @@ type RollingSum struct {
 	NumDays int
 }
 
-func (h *handler) rollingSumsForLatLon(m *metrics) func(c *fiber.Ctx) error {
-	return func(c *fiber.Ctx) error {
+func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
+	return path, func(c *fiber.Ctx) error {
 		start := time.Now()
-		defer m.collect(start, "/data/:lat/:lon", c)
+		defer h.m.collect(start, path, c)
 
 		lat := c.Params("lat")
 		lon := c.Params("lon")
@@ -161,7 +212,7 @@ func (h *handler) rollingSumsForLatLon(m *metrics) func(c *fiber.Ctx) error {
 	}
 }
 
-func (m * metrics) collect(startTime time.Time, path string, c *fiber.Ctx) {
+func (m *metrics) collect(startTime time.Time, path string, c *fiber.Ctx) {
 	elapsed := float64(time.Since(startTime).Nanoseconds()) / 1000000000
 	statusCode := strconv.Itoa(c.Response().StatusCode())
 	method := c.Method()

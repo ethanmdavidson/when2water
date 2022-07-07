@@ -35,14 +35,14 @@ func initMetrics(registry *prometheus.Registry) *metrics {
 	result := metrics{
 		requestsTotal: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
-				Name:        "server_http_requests_total",
-				Help:        "Count all http requests by status code, method and path.",
+				Name: "server_http_requests_total",
+				Help: "Count all http requests by status code, method and path.",
 			},
 			[]string{"status_code", "method", "path"},
 		),
 		requestDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Name:        "server_http_request_duration_seconds",
-			Help:        "Duration of all HTTP requests by status code, method and path.",
+			Name: "server_http_request_duration_seconds",
+			Help: "Duration of all HTTP requests by status code, method and path.",
 			Buckets: []float64{
 				0.000001, // 1µs
 				0.000005,
