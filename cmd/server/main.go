@@ -170,6 +170,16 @@ type RollingSum struct {
 }
 
 func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
+	stmt, err := h.db.Preparex(`
+		SELECT sum(d.precip_um) as precip, sum(d.evap_um) as evap
+		FROM datapoint d
+		LEFT JOIN tracked_location t on t.id = d.location_id
+		WHERE datetime(d.end) > datetime('now', '-7 days')
+		AND t.lat_dd = $1 AND t.lon_dd = $2
+	`)
+	if err != nil {
+		panic(err)
+	}
 	return path, func(c *fiber.Ctx) error {
 		start := time.Now()
 		defer h.m.collect(start, path, c)
@@ -192,13 +202,7 @@ func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 		// tracked_location table (or maybe a whole new table?) so that we can get
 		// the sums with a simple indexed select.
 		// could also try a prepared statement?
-		err = h.db.Get(&result,
-			`SELECT sum(d.precip_um) as precip, sum(d.evap_um) as evap
-					FROM datapoint d
-					LEFT JOIN tracked_location t on t.id = d.location_id
-					WHERE datetime(d.end) > datetime('now', '-7 days')
-					AND t.lat_dd = $1 AND t.lon_dd = $2
-					`, normLat, normLon)
+		err = stmt.Get(&result, normLat, normLon)
 		if err != nil {
 			h.obs.Log.Error().Err(err).Msg("Unable to load data")
 			return c.Status(500).SendString("Unable to load data")
