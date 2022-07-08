@@ -17,6 +17,7 @@ import (
 	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/observe"
+	"github.com/machinerychorus/when2water/internal/rclone"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -48,6 +49,15 @@ func main() {
 
 	obs.Log.Info().Msgf("Starting when2water server, version %s", common.VersionString)
 
+	//download db export (TODO: check if file is older than a few hours first)
+	//should this be done on a schedule while server is running?
+	// not sure how I would swap out the db connection
+	err := rclone.DownloadFromBucket(obs, "when2waterExport.db.gz")
+	if err != nil {
+		obs.ReportError(err, "unable to download db")
+		panic(err)
+	}
+
 	dbHandler := database.NewHandler(database.DefaultConnection, "&mode=ro&immutable=true", baseObserver)
 	db := dbHandler.OpenDB()
 	reqHandler := newHandler(db, obs)
@@ -67,13 +77,20 @@ func main() {
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: 5 * time.Second,
 		JSONDecoder:  json.Unmarshal,
-		JSONEncoder:  json.Marshal,
+		JSONEncoder:  json.MarshalNoEscape, //faster, but cannot handle large objects
 	})
 	app.Use(limiter.New(limiter.Config{
+		Next: func(c *fiber.Ctx) bool {
+			return c.IP() == "127.0.0.1"
+		},
 		Max:        30,
 		Expiration: 60 * time.Second,
 	}))
 	app.Use(compress.New(compress.Config{
+		Next: func(c *fiber.Ctx) bool {
+			// data endpoints return tiny json objects, so never worthwhile to compress
+			return strings.HasPrefix(c.Path(), "/data")
+		},
 		Level: compress.LevelBestSpeed,
 	}))
 

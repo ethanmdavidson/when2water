@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"crypto/sha1"
 	"flag"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,12 +16,11 @@ import (
 	"github.com/machinerychorus/when2water/internal/database"
 	"github.com/machinerychorus/when2water/internal/ndfd"
 	"github.com/machinerychorus/when2water/internal/observe"
+	"github.com/machinerychorus/when2water/internal/rclone"
 	"github.com/pkg/errors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	_ "github.com/rclone/rclone/backend/b2"
 	_ "github.com/rclone/rclone/backend/local"
-	"github.com/rclone/rclone/fs"
-	"github.com/rclone/rclone/fs/operations"
 )
 
 /** This daemon will query data from various APIs and save it into the database.
@@ -69,7 +66,7 @@ func main() {
 		if err := handler.BackupTo(exportFile); err != nil {
 			obs.ReportError(err, "Backup failed")
 		}
-		if err := uploadToBucket(obs, exportFile+".gz"); err != nil {
+		if err := rclone.UploadToBucket(obs, exportFile+".gz"); err != nil {
 			obs.ReportError(err, "Upload failed")
 		}
 		if err := handler.Close(); err != nil {
@@ -93,7 +90,7 @@ func main() {
 				if err := handler.BackupTo(exportFile); err != nil {
 					obs.ReportError(err, "Backup failed")
 				}
-				if err := uploadToBucket(obs, exportFile+".gz"); err != nil {
+				if err := rclone.UploadToBucket(obs, exportFile+".gz"); err != nil {
 					obs.ReportError(err, "Upload failed")
 				}
 			})
@@ -267,62 +264,6 @@ func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 		return
 	}
 	log.Info().Msg("health check passed")
-}
-
-// uploadToBucket copies the given local file to any remote backend supported
-// by rclone. rclone is used to copy the local file to the backend named "w2w",
-// so that backend will need to be present either in the rclone config file
-// or by setting environment variables. For example, to upload to BackBlaze B2,
-// set the following env vars:
-// RCLONE_CONFIG_W2W_TYPE=b2
-// RCLONE_CONFIG_W2W_ACCOUNT=<App Key ID>
-// RCLONE_CONFIG_W2W_KEY=<App Key Secret>
-func uploadToBucket(obs *observe.Observer, filename string) error {
-	backendType := strings.TrimSpace(os.Getenv("RCLONE_CONFIG_W2W_TYPE"))
-	if backendType == "" {
-		obs.Log.Info().Msg("Skipping upload because RCLONE_CONFIG_W2W_TYPE is not set")
-		return nil
-	}
-	obs.Log.Debug().Msgf("Attempting upload to backend type %s", backendType)
-
-	file, err := os.Open(filename)
-	if err != nil {
-		return errors.Wrap(err, "unable to open file to upload")
-	}
-	defer func(file *os.File) {
-		err := file.Close()
-		if err != nil {
-			obs.ReportErrorf(err, "Failed to close %s", filename)
-		}
-	}(file)
-
-	//checksum
-	hash := sha1.New()
-	_, err = io.Copy(hash, file)
-	if err != nil {
-		obs.ReportErrorf(err, "Failed to calculate hash of %s", filename)
-	}
-	checksum := fmt.Sprintf("%x", hash.Sum(nil))
-	obs.Log.Debug().Msgf("File %s has sha1 %s", filename, checksum)
-
-	fsrc, err := fs.NewFs(context.TODO(), ".")
-	if err != nil {
-		return errors.Wrap(err, "Unable to open rclone fs for local")
-	}
-	fdst, err := fs.NewFs(context.TODO(), "w2w:when2water")
-	if err != nil {
-		return errors.Wrap(err, "Unable to open rclone fs for remote")
-	}
-
-	uploadCtx, uploadCancel := context.WithTimeout(context.Background(), 90*time.Second)
-	err = operations.CopyFile(uploadCtx, fdst, fsrc, filename, filename)
-	uploadCancel()
-	if err != nil {
-		return err
-	}
-
-	obs.Log.Info().Msgf("Uploaded object")
-	return nil
 }
 
 const exportFile string = "when2waterExport.db"

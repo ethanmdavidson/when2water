@@ -1,0 +1,165 @@
+// Package rclone contains some methods for using rclone
+package rclone
+
+import (
+	"compress/gzip"
+	"context"
+	"crypto/sha1"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/machinerychorus/when2water/internal/observe"
+	"github.com/pkg/errors"
+	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/fs/operations"
+)
+
+// UploadToBucket copies the given local file to any remote backend supported
+// by rclone. rclone is used to copy the local file to the backend named "w2w",
+// so that backend will need to be present either in the rclone config file
+// or by setting environment variables. For example, to upload to BackBlaze B2,
+// set the following env vars:
+// RCLONE_CONFIG_W2W_TYPE=b2
+// RCLONE_CONFIG_W2W_ACCOUNT=<App Key ID>
+// RCLONE_CONFIG_W2W_KEY=<App Key Secret>
+// The bucket name "when2water" is always used. I need to make this configurable
+// at some point.
+func UploadToBucket(obs *observe.Observer, filename string) error {
+	backendType := strings.TrimSpace(os.Getenv("RCLONE_CONFIG_W2W_TYPE"))
+	if backendType == "" {
+		obs.Log.Info().Msg("Skipping upload because RCLONE_CONFIG_W2W_TYPE is not set")
+		return nil
+	}
+	obs.Log.Debug().Msgf("Attempting upload to backend type %s", backendType)
+
+	file, err := os.Open(filename)
+	if err != nil {
+		return errors.Wrap(err, "unable to open file to upload")
+	}
+	defer func(file *os.File) {
+		err := file.Close()
+		if err != nil {
+			obs.ReportErrorf(err, "Failed to close %s", filename)
+		}
+	}(file)
+
+	//checksum
+	hash := sha1.New()
+	_, err = io.Copy(hash, file)
+	if err != nil {
+		obs.ReportErrorf(err, "Failed to calculate hash of %s", filename)
+	}
+	checksum := fmt.Sprintf("%x", hash.Sum(nil))
+	obs.Log.Debug().Msgf("File %s has sha1 %s", filename, checksum)
+
+	fsrc, err := fs.NewFs(context.TODO(), ".")
+	if err != nil {
+		return errors.Wrap(err, "unable to open rclone fs for local")
+	}
+	fdst, err := fs.NewFs(context.TODO(), "w2w:when2water")
+	if err != nil {
+		return errors.Wrap(err, "unable to open rclone fs for remote")
+	}
+
+	xferCtx, xferCancel := context.WithTimeout(context.Background(), 90*time.Second)
+	err = operations.CopyFile(xferCtx, fdst, fsrc, filename, filename)
+	xferCancel()
+	if err != nil {
+		return errors.Wrap(err, "unable to transfer file")
+	}
+
+	obs.Log.Info().Msgf("Uploaded object")
+	return nil
+}
+
+// DownloadFromBucket uses rclone to copy the file with the given name
+// from a configured backend. rclone looks for a backend named "w2w",
+// so that backend will need to be present either in the rclone config file
+// or by setting environment variables. For example, to upload to BackBlaze B2,
+// set the following env vars:
+// RCLONE_CONFIG_W2W_TYPE=b2
+// RCLONE_CONFIG_W2W_ACCOUNT=<App Key ID>
+// RCLONE_CONFIG_W2W_KEY=<App Key Secret>
+// The bucket name "when2water" is always used. I need to make this configurable
+// at some point.
+// If filename ends in '.gz' this method will also create an expanded copy
+// with '.gz' removed from the filename
+func DownloadFromBucket(obs *observe.Observer, filename string) error {
+	backendType := strings.TrimSpace(os.Getenv("RCLONE_CONFIG_W2W_TYPE"))
+	if backendType == "" {
+		return errors.New("unable to download file because RCLONE_CONFIG_W2W_TYPE is not set")
+	}
+	obs.Log.Debug().Msgf("Attempting download from backend type %s", backendType)
+
+	fdst, err := fs.NewFs(context.TODO(), ".")
+	if err != nil {
+		return errors.Wrap(err, "unable to open rclone fs for local")
+	}
+	fsrc, err := fs.NewFs(context.TODO(), "w2w:when2water")
+	if err != nil {
+		return errors.Wrap(err, "unable to open rclone fs for remote")
+	}
+
+	xferCtx, xferCancel := context.WithTimeout(context.Background(), 90*time.Second)
+	err = operations.CopyFile(xferCtx, fdst, fsrc, filename, filename)
+	xferCancel()
+	if err != nil {
+		return errors.Wrap(err, "unable to transfer file")
+	}
+
+	//checksum
+	file, err := os.Open(filename)
+	if err != nil {
+		return errors.Wrap(err, "unable to open downloaded file")
+	}
+	hash := sha1.New()
+	_, err = io.Copy(hash, file)
+	if err != nil {
+		obs.ReportErrorf(err, "Failed to calculate hash of %s", filename)
+	}
+	checksum := fmt.Sprintf("%x", hash.Sum(nil))
+	obs.Log.Debug().Msgf("File %s has sha1 %s", filename, checksum)
+
+	if strings.HasSuffix(filename, ".gz") {
+		expandedFilename := strings.TrimPrefix(filename, ".gz")
+		gzFile, err := os.Open(filename)
+		if err != nil {
+			return errors.Wrap(err, "unable to open gzipped file")
+		}
+		defer func(gzFile *os.File) {
+			err := gzFile.Close()
+			if err != nil {
+				obs.ReportErrorf(err, "Unable to close %s", filename)
+			}
+		}(gzFile)
+		expandedFile, err := os.Create(expandedFilename)
+		if err != nil {
+			return errors.Wrap(err, "unable to create expanded file")
+		}
+		defer func(expandedFile *os.File) {
+			err := expandedFile.Close()
+			if err != nil {
+				obs.ReportErrorf(err, "Unable to close %s", filename)
+			}
+		}(expandedFile)
+
+		gzReader, err := gzip.NewReader(gzFile)
+		if err != nil {
+			return errors.Wrap(err, "unable to create gzip reader")
+		}
+		_, err = io.Copy(expandedFile, gzReader)
+		if err != nil {
+			return errors.Wrap(err, "unable to compress database")
+		}
+		err = gzReader.Close()
+		if err != nil {
+			return errors.Wrap(err, "unable to flush/close gzip reader, expanded file may be corrupt")
+		}
+	}
+
+	obs.Log.Info().Msgf("Downloaded file")
+	return nil
+}
