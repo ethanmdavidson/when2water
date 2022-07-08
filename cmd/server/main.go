@@ -161,21 +161,10 @@ func (h *handler) rollingSumsForZipCode(path string) (string, fiber.Handler) {
 	}
 }
 
-// RollingSum is a struct containing the sum of precipitation and
-// evapotranspiration over the past number of days
-type RollingSum struct {
-	Precip  int
-	Evap    int
-	NumDays int
-}
-
 func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 	stmt, err := h.db.Preparex(`
-		SELECT sum(d.precip_um) as precip, sum(d.evap_um) as evap
-		FROM datapoint d
-		LEFT JOIN tracked_location t on t.id = d.location_id
-		WHERE datetime(d.end) > datetime('now', '-7 days')
-		AND t.lat_dd = ? AND t.lon_dd = ?
+		SELECT precip_um as precip, evap_um as evap
+		FROM precompute where lat_dd = ? AND lon_dd = ?
 	`)
 	if err != nil {
 		panic(err)
@@ -197,17 +186,14 @@ func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 			return c.Status(400).SendString("Invalid lon " + lon)
 		}
 
-		var result RollingSum
-		// this query is pretty bad. Results should be precomputed and saved in the
-		// tracked_location table (or maybe a whole new table?) so that we can get
-		// the sums with a simple indexed select.
-		// could also try a prepared statement?
+		var result database.Precompute
 		err = stmt.Get(&result, normLat, normLon)
 		if err != nil {
 			h.obs.Log.Error().Err(err).Msg("Unable to load data")
 			return c.Status(500).SendString("Unable to load data")
 		}
-		result.NumDays = 7
+		result.LatDeg = normLat
+		result.LonDeg = normLon
 
 		header := &c.Response().Header
 		header.Set(fiber.HeaderContentType, "application/json; charset=utf-8")
