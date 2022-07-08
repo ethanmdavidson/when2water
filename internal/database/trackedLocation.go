@@ -4,8 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
+
+	"github.com/machinerychorus/when2water/internal/fastfloat"
 )
 
 // locations are stored as text-encoded decimal degrees, e.g. "43.14", "-77.57".
@@ -50,7 +51,7 @@ func (t TrackedLocation) LocationEquals(lat string, lon string) bool {
 // the closest in-range value.
 func NormalizeLat(lat string) (string, error) {
 	lat = strings.TrimSpace(lat)
-	actual, err := strconv.ParseFloat(lat, 64)
+	actual, err := quickDegreesParse(lat)
 	if err != nil {
 		return "", err
 	}
@@ -70,7 +71,7 @@ func NormalizeLat(lat string) (string, error) {
 // the closest in-range value.
 func NormalizeLon(lon string) (string, error) {
 	lon = strings.TrimSpace(lon)
-	actual, err := strconv.ParseFloat(lon, 64)
+	actual, err := quickDegreesParse(lon)
 	if err != nil {
 		return "", err
 	}
@@ -83,6 +84,28 @@ func NormalizeLon(lon string) (string, error) {
 		actual = -180
 	}
 	return fmt.Sprintf(precisionFormat, actual), nil
+}
+
+// quickDegreesParse uses some heuristics to short circuit, then
+// hands it off to valyala's fastfloat to do the real parsing.
+// I might be able to make this even faster if I require all
+// lat/lon inputs to be somewhat well-formed, by splitting
+// the string on '.' and then parsing two ints. hmmm
+func quickDegreesParse(input string) (float64, error) {
+	decimalIndex := strings.IndexRune(input, '.')
+
+	// longest possible integer part in lat or lon is 4 (in -180.0)
+	if decimalIndex > 4 {
+		// return >180, and let caller normalize as appropriate
+		return 181, nil
+	}
+
+	// we only care about two decimal places
+	if decimalIndex != -1 && len(input) > decimalIndex+3 {
+		input = input[:decimalIndex+3]
+	}
+
+	return fastfloat.Parse(input)
 }
 
 /* Ended up not going the regex approach, but leaving them here because they might come in handy later

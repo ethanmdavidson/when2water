@@ -163,10 +163,11 @@ func (h *handler) rollingSumsForZipCode(path string) (string, fiber.Handler) {
 
 func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 	stmt, err := h.db.Preparex(`
-		SELECT precip_um as precip, evap_um as evap
+		SELECT precip_um, evap_um
 		FROM precompute where lat_dd = ? AND lon_dd = ?
 	`)
 	if err != nil {
+		h.obs.ReportError(err, "unable to prepare rollingSumsForLatLon SQL statement")
 		panic(err)
 	}
 	return path, func(c *fiber.Ctx) error {
