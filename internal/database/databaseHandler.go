@@ -22,8 +22,7 @@ const (
 	// DefaultOpts the default options used when opening db connections.
 	/* Since the database will be opened in read-only mode when serving web
 	traffic, we can enable some extra settings that improve durability at the
-	expense of speed.
-	*/
+	expense of speed. */
 	DefaultOpts = "?_foreign_keys=on" +
 		//not sure if WAL is really advantageous. This was originally enabled because I was planning on using litestream,
 		// which I think requires WAL? however, as the design takes shape I'm seeing less reason to use WAL
@@ -236,10 +235,36 @@ func (h *Handler) Housekeeping() error {
 	h.obs.Log.Info().Msg("Doing some housekeeping")
 	timer := prometheus.NewTimer(h.metrics.housekeepingDuration)
 	defer timer.ObserveDuration()
+	// create 'precompute' table with precomputed data for use by server.
+	// This allows server to make indexed single-row queries, instead of slow
+	// aggregate queries.
+	_, err := h.db.Exec(`drop table if exists precompute`)
+	if err != nil {
+		return err
+	}
+	_, err = h.db.Exec(precomputeSchema)
+	if err != nil {
+		return err
+	}
+	_, err = h.db.Exec(`
+		INSERT into precompute (lat_dd, lon_dd, precip_um, evap_um)
+		SELECT lat_dd, lon_dd, sum(d.precip_um) as precip_um, sum(d.evap_um) as evap_um
+			FROM datapoint d
+			LEFT JOIN tracked_location t on t.id = d.location_id
+			WHERE datetime(d.end) > datetime('now', '-7 days')
+			GROUP BY lat_dd, lon_dd`)
+	if err != nil {
+		return err
+	}
+	_, err = h.db.Exec(precomputeIndex)
+	if err != nil {
+		return err
+	}
+
 	// make analysis unlimited. Since performance isn't a major concern for
 	// the loader daemon, we can spend some extra time up front to improve
 	// performance when it counts (api server)
-	_, err := h.db.Exec(`pragma analysis_limit=0`)
+	_, err = h.db.Exec(`pragma analysis_limit=0`)
 	if err != nil {
 		return err
 	}
