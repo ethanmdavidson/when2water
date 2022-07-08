@@ -235,10 +235,7 @@ func ParseBestEffort(s string) float64 {
 	}
 	if i <= j {
 		s = s[i:]
-		//lint:ignore S1017 because I want to test it before changing it
-		if strings.HasPrefix(s, "+") {
-			s = s[1:]
-		}
+		s = strings.TrimPrefix(s, "+")
 		// "infinity" is needed for OpenMetrics support.
 		// See https://github.com/OpenObservability/OpenMetrics/blob/master/OpenMetrics.md
 		if strings.EqualFold(s, "inf") || strings.EqualFold(s, "infinity") {
@@ -386,10 +383,7 @@ func Parse(s string) (float64, error) {
 	}
 	if i <= j {
 		ss := s[i:]
-		//lint:ignore S1017 because I want to test it before changing it
-		if strings.HasPrefix(ss, "+") {
-			ss = ss[1:]
-		}
+		ss = strings.TrimPrefix(ss, "+")
 		// "infinity" is needed for OpenMetrics support.
 		// See https://github.com/OpenObservability/OpenMetrics/blob/master/OpenMetrics.md
 		if strings.EqualFold(ss, "inf") || strings.EqualFold(ss, "infinity") {
