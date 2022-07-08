@@ -278,7 +278,12 @@ func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 // RCLONE_CONFIG_W2W_ACCOUNT=<App Key ID>
 // RCLONE_CONFIG_W2W_KEY=<App Key Secret>
 func uploadToBucket(obs *observe.Observer, filename string) error {
-	obs.Log.Debug().Msg("Attempting upload")
+	backendType := strings.TrimSpace(os.Getenv("RCLONE_CONFIG_W2W_TYPE"))
+	if backendType == "" {
+		obs.Log.Info().Msg("Skipping upload because RCLONE_CONFIG_W2W_TYPE is not set")
+		return nil
+	}
+	obs.Log.Debug().Msgf("Attempting upload to backend type %s", backendType)
 
 	file, err := os.Open(filename)
 	if err != nil {
