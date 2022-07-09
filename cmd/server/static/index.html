@@ -19,7 +19,15 @@
 <body>
 	<h1>when2water</h1>
 	<p>This site uses weather forecasts to estimate when your plants need water (and how much)</p>
-	<a href="/data/43.11/-77.48">Example Data</a>
+	<p> See some <a href="/data/43.11/-77.48">example data</a>, or enter
+		your desired location:</p>
+	<form action="/locationRedirect">
+		<label for="lat">Latitude:</label>
+  		<input type="text" id="lat" name="lat">
+		<label for="lon">Longitude:</label>
+  		<input type="text" id="lon" name="lon">
+		<input type="submit" value="Submit">
+	</form>
 </body>
 
 </html>

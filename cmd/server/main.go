@@ -1,7 +1,9 @@
 package main
 
 import (
+	"database/sql"
 	_ "embed"
+	"errors"
 	"flag"
 	"os"
 	"strconv"
@@ -55,7 +57,7 @@ func main() {
 	err := rclone.DownloadFromBucket(obs, "when2waterExport.db.gz")
 	if err != nil {
 		obs.ReportError(err, "unable to download db")
-		panic(err)
+		//panic(err)
 	}
 
 	dbHandler := database.NewHandler(database.DefaultConnection, "&mode=ro&immutable=true", baseObserver)
@@ -100,10 +102,10 @@ func main() {
 
 	app.Get(reqHandler.index("/"))
 	app.Get(reqHandler.waterCSS("/water.v2.1.1.min.css"))
-	app.Get(reqHandler.rollingSumsForZipCode("/data/:zipCode"))
+	app.Get(reqHandler.locationRedirect("/locationRedirect"))
 	app.Get(reqHandler.rollingSumsForLatLon("/data/:lat/:lon"))
 
-	err := app.Listen(":3000")
+	err = app.Listen(":3000")
 	if err != nil {
 		obs.ReportError(err, "Server crashed")
 	}
@@ -163,18 +165,23 @@ func (h *handler) waterCSS(path string) (string, fiber.Handler) {
 	}
 }
 
-func (h *handler) rollingSumsForZipCode(path string) (string, fiber.Handler) {
+func (h * handler) locationRedirect(path string) (string, fiber.Handler) {
 	return path, func(c *fiber.Ctx) error {
 		start := time.Now()
 		defer h.m.collect(start, path, c)
 
-		zipCode := c.Params("zipCode")
-		header := &c.Response().Header
-		header.Set(fiber.HeaderContentType, "application/json; charset=utf-8")
-		//header.Set(fiber.HeaderLastModified, lastModified)
-		header.Set(fiber.HeaderCacheControl, "max-age=86400")
-		return c.JSON("You requested data for zipcode " +
-			zipCode + ", unfortunately this feature is not yet implemented.")
+		lat := c.FormValue("lat")
+		lon := c.FormValue("lon")
+		normLat, err := database.NormalizeLat(lat)
+		if err != nil {
+			return c.Status(400).SendString("Invalid latitude " + lat)
+		}
+		normLon, err := database.NormalizeLon(lon)
+		if err != nil {
+			return c.Status(400).SendString("Invalid longitude " + lon)
+		}
+		c.Set("Location", "/data/" + normLat + "/" + normLon)
+		return c.SendStatus(303)
 	}
 }
 
@@ -195,18 +202,20 @@ func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 		lon := c.Params("lon")
 		normLat, err := database.NormalizeLat(lat)
 		if err != nil {
-			h.obs.Log.Debug().Err(err).Msgf("Invalid lat '%s'", lat)
 			return c.Status(400).SendString("Invalid lat " + lat)
 		}
 		normLon, err := database.NormalizeLon(lon)
 		if err != nil {
-			h.obs.Log.Debug().Err(err).Msgf("Invalid lon '%s'", lon)
 			return c.Status(400).SendString("Invalid lon " + lon)
 		}
 
 		var result database.Precompute
 		err = stmt.Get(&result, normLat, normLon)
 		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				// TODO: show html page prompting user to request tracking
+				return c.Status(200).SendString("We aren't tracking this location yet")
+			}
 			h.obs.Log.Error().Err(err).Msg("Unable to load data")
 			return c.Status(500).SendString("Unable to load data")
 		}
