@@ -18,11 +18,14 @@ func TestDatabaseInitialization(*testing.T) {
 
 func TestHandler_SaveDatapoints(t *testing.T) {
 	handler, conn := setupConnection()
-	handler.SaveLocations(testLocations)
-	handler.SaveDatapoints(testDatapoints)
+	_ = handler.SaveLocations(testLocations)
+	err := handler.SaveDatapoints(testDatapoints)
+	if err != nil {
+		t.Error(err)
+	}
 
 	var count int
-	err := conn.Get(&count, `SELECT count(*) from datapoint`)
+	err = conn.Get(&count, `SELECT count(*) from datapoint`)
 	if err != nil {
 		t.Error(err)
 	}
@@ -34,11 +37,14 @@ func TestHandler_SaveDatapoints(t *testing.T) {
 
 func TestHandler_SaveLocations(t *testing.T) {
 	handler, conn := setupConnection()
-	handler.SaveLocations(testLocations)
-	handler.SaveDatapoints(testDatapoints)
+	err := handler.SaveLocations(testLocations)
+	if err != nil {
+		t.Error(err)
+	}
+	_ = handler.SaveDatapoints(testDatapoints)
 
 	var count int
-	err := conn.Get(&count, `SELECT count(*) from tracked_location`)
+	err = conn.Get(&count, `SELECT count(*) from tracked_location`)
 	if err != nil {
 		t.Error(err)
 	}
@@ -48,7 +54,10 @@ func TestHandler_SaveLocations(t *testing.T) {
 
 	start, _ := time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
 	end, _ := time.Parse(time.RFC3339, "2022-03-28T00:00:00Z")
-	locations := handler.LocationPage(0, start, end)
+	locations, err := handler.LocationPage(0, start, end)
+	if err != nil {
+		t.Error(err)
+	}
 	for _, loc := range locations {
 		match := false
 		for _, testLoc := range testLocations {
@@ -65,13 +74,16 @@ func TestHandler_SaveLocations(t *testing.T) {
 
 func TestHandler_GetLocationPage(t *testing.T) {
 	handler, _ := setupConnection()
-	handler.SaveLocations(testLocations)
-	handler.SaveDatapoints(testDatapoints)
+	_ = handler.SaveLocations(testLocations)
+	_ = handler.SaveDatapoints(testDatapoints)
 
 	// return empty page when datapoint with matching time period has already been collected
 	start, _ := time.Parse(time.RFC3339, "2022-03-25T00:00:00Z")
 	end, _ := time.Parse(time.RFC3339, "2022-03-26T00:00:00Z")
-	locations := handler.LocationPage(0, start, end)
+	locations, err := handler.LocationPage(0, start, end)
+	if err != nil {
+		t.Error(err)
+	}
 	if len(locations) != 0 {
 		t.Errorf("Expected 0 locations, got: %d", len(locations))
 	}
@@ -79,7 +91,10 @@ func TestHandler_GetLocationPage(t *testing.T) {
 	// return locations if existing datapoints were collected > 3 hours ago
 	start, _ = time.Parse(time.RFC3339, "2022-03-26T00:00:00Z")
 	end, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
-	locations = handler.LocationPage(0, start, end)
+	locations, err = handler.LocationPage(0, start, end)
+	if err != nil {
+		t.Error(err)
+	}
 	if len(locations) != len(testLocations) {
 		t.Errorf("Expected %d locations for recollection, got: %d", len(testLocations), len(locations))
 	}
@@ -87,7 +102,10 @@ func TestHandler_GetLocationPage(t *testing.T) {
 	// return locations if no datapoints have been collected
 	start, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
 	end, _ = time.Parse(time.RFC3339, "2022-03-28T00:00:00Z")
-	locations = handler.LocationPage(0, start, end)
+	locations, err = handler.LocationPage(0, start, end)
+	if err != nil {
+		t.Error(err)
+	}
 	if len(locations) != len(testLocations) {
 		t.Errorf("Expected %d locations for new collection, got: %d", len(testLocations), len(locations))
 	}
@@ -103,7 +121,10 @@ func TestHandler_GetLocationCount(t *testing.T) {
 		t.Errorf("Expected location count to be 0, was %d", count)
 	}
 
-	handler.SaveLocations(testLocations)
+	err = handler.SaveLocations(testLocations)
+	if err != nil {
+		t.Error(err)
+	}
 
 	count, err = handler.LocationCount()
 	if err != nil {
@@ -125,8 +146,8 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 		t.Errorf("Expected location count to be 0, was %d", count)
 	}
 
-	handler.SaveLocations(testLocations)
-	handler.SaveDatapoints(testDatapoints)
+	_ = handler.SaveLocations(testLocations)
+	_ = handler.SaveDatapoints(testDatapoints)
 
 	count, err = handler.DatapointCount(start, end)
 	if err != nil {
@@ -147,21 +168,20 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 
 func TestHousekeeping(t *testing.T) {
 	handler, conn := setupConnection()
-	handler.SaveLocations(testLocations)
-	handler.SaveDatapoints(testDatapoints)
+	_ = handler.SaveLocations(testLocations)
+	_ = handler.SaveDatapoints(testDatapoints)
 
 	err := handler.Housekeeping()
 	if err != nil {
 		t.Error(err)
 	}
-	// make sure db connection didn't get closed
+	// make sure db connectionString didn't get closed
 	conn.MustExec("select * from datapoint")
 }
 
 func setupConnection() (*Handler, *sqlx.DB) {
 	observer := observe.NewObserver(true, "")
 	handler := NewHandler(":memory:", "", observer)
-	handler.OpenDB()
 	return handler, handler.db
 }
 

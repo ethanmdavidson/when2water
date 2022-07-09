@@ -5,9 +5,9 @@ package ndfd
 import (
 	"encoding/xml"
 	"fmt"
+	"git.sr.ht/~ethanmdavidson/when2water/internal/fastfloat"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -233,7 +233,7 @@ func sumValuesToMicron(values []string, units string) (int, error) {
 	}
 	result := 0
 	for _, v := range values {
-		actual, err := strconv.ParseFloat(v, 64)
+		actual, err := fastfloat.Parse(v)
 		if err != nil {
 			return 0, errors.Wrap(err, fmt.Sprintf("unable to parse value '%s'", v))
 		}

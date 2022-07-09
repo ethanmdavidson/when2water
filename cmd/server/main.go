@@ -56,10 +56,9 @@ func main() {
 		obs.ReportError(err, "Unable to sync with exported db")
 		panic(err)
 	}
-	dbHandler.OpenDB()
 	reqHandler := newHandler(dbHandler, obs)
 	defer func(handler *database.Handler) {
-		err := handler.Close()
+		err := handler.Shutdown()
 		if err != nil {
 			obs.ReportError(err, "Failed to close the database")
 		}

@@ -4,6 +4,7 @@ package database
 
 import (
 	"compress/gzip"
+	"fmt"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/rclone"
 	"io"
 	"io/fs"
@@ -35,15 +36,16 @@ const (
 )
 
 // Handler is a helper for working with the database.
-/** It currently has a rather vague purpose and will probably be refactored at
-some point, when its role and the application structure are more clear.
-Each Handler should correspond 1 to 1 with a database connection. If you need
-a new connection, create a new handler and call OpenDB(). Don't reuse handlers
-after the connection has been closed.
+/* It mainly serves as an abstraction layer between the application
+and the database connectionString/file, so that we can do things like hot-swap
+the database file without restarting the application.
+
+It may also implement optimizations like caching prepared statements,
+but that is really secondary/orthogonal to its main purpose.
 */
 type Handler struct {
-	//connection defines how to connect to the underlying database
-	connection string
+	//connectionString defines how to connect to the underlying database
+	connectionString string
 	//db is the actual handle on the underlying database
 	db *sqlx.DB
 	//dbLock is used to coordinate swapping out the underlying sqlite file. Essentially
@@ -52,7 +54,7 @@ type Handler struct {
 	dbLock sync.RWMutex
 
 	// precomputeLoadStmt is a prepared statement for selected from precompute table.
-	precomputeLoadStmt sqlx.Stmt
+	precomputeLoadStmt *sqlx.Stmt
 
 	// observability stuff
 	obs              *observe.Observer
@@ -60,34 +62,33 @@ type Handler struct {
 	dbStatsCollector *prometheus.Collector
 }
 
-// NewHandler creates a new Handler for the given connection.
-// connection must be a connection string.
+// NewHandler creates a new Handler for the given connectionString.
+// connectionString must be a connectionString string.
 // opts must be a string of url-encoded options beginning with '&'.
 func NewHandler(connection string, opts string, baseObserver *observe.Observer) *Handler {
 	h := Handler{
-		connection: connection + DefaultOpts + opts,
-		obs:        baseObserver.SubObserver("db"),
-		metrics:    &metrics{},
+		connectionString: connection + DefaultOpts + opts,
+		obs:              baseObserver.SubObserver("db"),
+		metrics:          &metrics{},
 	}
 	h.metrics = h.initMetrics()
+	h.openDB()
 
 	return &h
 }
 
-// OpenDB opens a DB connection and creates the schema, or returns a previously opened connection.
-// The database connection is both attached to the handler and returned,
-// so you can use the connection directly or via helper functions on Handler.
-// Running the migrations on every new connection is wasteful, but saves me from needing
-// to integrate a separate migration tool.
-func (h *Handler) OpenDB() {
+// openDB opens a DB connection and creates the schema.
+// Running the migrations every time is a little wasteful/inelegant, but makes it a
+// little simpler to work with the database (tables are guaranteed to be present)
+func (h *Handler) openDB() {
 	h.dbLock.Lock()
 	defer h.dbLock.Unlock()
 	if h.db != nil {
 		h.obs.Log.Warn().Msg("OpenDB() called when database already open")
 		return
 	}
-	h.obs.Log.Debug().Msgf("Opening database connection %s", h.connection)
-	h.db = sqlx.MustConnect("sqlite3", h.connection)
+	h.obs.Log.Debug().Msgf("Opening database connectionString %s", h.connectionString)
+	h.db = sqlx.MustConnect("sqlite3", h.connectionString)
 
 	if h.dbStatsCollector != nil {
 		h.obs.Prom.Unregister(*h.dbStatsCollector)
@@ -109,17 +110,16 @@ func (h *Handler) OpenDB() {
 		h.obs.ReportError(err, "unable to create prepared statement!")
 		panic(err)
 	}
-	h.precomputeLoadStmt = *stmt
+	h.precomputeLoadStmt = stmt
 }
 
 // LocationPage returns a list of up to 100 TrackedLocation objects which need to have data
 // loaded for the given time period.
-func (h *Handler) LocationPage(minUnseenID int, start time.Time, end time.Time) []TrackedLocation {
-	h.ensureOpen()
-	h.dbLock.RLock()
-	defer h.dbLock.RUnlock()
+func (h *Handler) LocationPage(minUnseenID int, start time.Time, end time.Time) ([]TrackedLocation, error) {
 	timer := prometheus.NewTimer(h.metrics.locationPageDuration)
 	defer timer.ObserveDuration()
+	h.dbLock.RLock()
+	defer h.dbLock.RUnlock()
 	var locations []TrackedLocation
 	// select the next batch of 100 locations which haven't had the data for this period collected yet,
 	//  or the data for this period was collected more than 3 hours ago
@@ -133,18 +133,16 @@ func (h *Handler) LocationPage(minUnseenID int, start time.Time, end time.Time) 
 					 order by t.id limit 100`,
 		start.Format(time.RFC3339), end.Format(time.RFC3339), minUnseenID)
 	if err != nil {
-		h.obs.Sentry.CaptureException(err)
-		h.obs.Log.Panic().Stack().Err(err).Msgf("Error while selecting page after %d", minUnseenID)
+		return locations, errors.Wrapf(err, "unable to select page after %d", minUnseenID)
 	}
-	return locations
+	return locations, nil
 }
 
 // SaveDatapoints will save the given datapoints to the db.
 // If a datapoint with matching period already exists, the one with more recent collection time is kept.
-// Will roll back and panic if unable to save any datapoint (i.e. if any datapoint is unable
+// Will roll back and return error if unable to save any datapoint (i.e. if any datapoint is unable
 // to be saved, none of the passed datapoints will be saved).
-func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
-	h.ensureOpen()
+func (h *Handler) SaveDatapoints(datapoints []Datapoint) error {
 	h.dbLock.RLock()
 	defer h.dbLock.RUnlock()
 
@@ -158,8 +156,7 @@ func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
 				WHERE collected is null or collected < excluded.collected`)
 
 	if err != nil {
-		h.obs.Sentry.CaptureException(err)
-		h.obs.Log.Panic().Err(err).Msg("Unable to create prepared statement")
+		return errors.Wrap(err, "unable to create prepared statement")
 	}
 
 	for _, d := range datapoints {
@@ -168,7 +165,7 @@ func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
 		timer.ObserveDuration()
 		if err != nil {
 			_ = tx.Rollback()
-			h.obs.Log.Panic().Err(err).Msgf("Unable to insert datapoint %v", d)
+			return errors.Wrapf(err, "unable to insert datapoint %v", d)
 		}
 		rowsAffected, err := exec.RowsAffected()
 		if err != nil {
@@ -180,15 +177,14 @@ func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
 
 	err = tx.Commit()
 	if err != nil {
-		h.obs.Sentry.CaptureException(err)
-		h.obs.Log.Panic().Err(err).Msg("Unable to commit transaction")
+		return errors.Wrap(err, "unable to commit transaction")
 	}
+	return nil
 }
 
 // SaveLocations saves a slice of TrackedLocation to the db.
-// Will roll back and panic if any location can't be saved.
-func (h *Handler) SaveLocations(locations []TrackedLocation) {
-	h.ensureOpen()
+// Will return error if any location can't be saved.
+func (h *Handler) SaveLocations(locations []TrackedLocation) error {
 	h.dbLock.RLock()
 	defer h.dbLock.RUnlock()
 
@@ -197,8 +193,7 @@ func (h *Handler) SaveLocations(locations []TrackedLocation) {
 	stmt, err := tx.Prepare(`INSERT INTO tracked_location (lat_dd, lon_dd) values (?, ?)`)
 
 	if err != nil {
-		h.obs.Sentry.CaptureException(err)
-		h.obs.Log.Panic().Err(err).Msg("Unable to create prepared statement")
+		return errors.Wrap(err, "unable to create prepared statement")
 	}
 
 	for _, l := range locations {
@@ -207,41 +202,37 @@ func (h *Handler) SaveLocations(locations []TrackedLocation) {
 		// I think everything should probably get normalized+verified at instantiation.
 		normalLat, err := NormalizeLat(l.LatDeg)
 		if err != nil {
-			h.obs.Sentry.CaptureException(err)
-			h.obs.Log.Panic().Err(err).Msg("Unable to normalize latitude!")
+			return errors.Wrap(err, "unable to normalize latitude")
 		}
 		normalLon, err := NormalizeLon(l.LonDeg)
 		if err != nil {
-			h.obs.Sentry.CaptureException(err)
-			h.obs.Log.Panic().Err(err).Msg("Unable to normalize longitude!")
+			return errors.Wrap(err, "unable to normalize longitude")
 		}
 
 		timer := prometheus.NewTimer(h.metrics.insertLocationDuration)
 		exec, err := stmt.Exec(normalLat, normalLon)
 		timer.ObserveDuration()
 		if err != nil {
-			h.obs.Sentry.CaptureException(err)
 			_ = tx.Rollback()
-			h.obs.Log.Panic().Err(err).Msgf("Unable to insert location %v", l)
+			return errors.Wrapf(err, "unable to insert location %v", l)
 		}
 		rowsAffected, err := exec.RowsAffected()
 		if err != nil {
 			h.obs.ReportError(err, "Unable to determine number of rows affected")
 		} else if rowsAffected != int64(1) {
-			h.obs.Log.Panic().Msgf("Affected %d rows, expected 1", rowsAffected)
+			return errors.New(fmt.Sprintf("Affected %d rows, expected 1", rowsAffected))
 		}
 	}
 
 	err = tx.Commit()
 	if err != nil {
-		h.obs.Sentry.CaptureException(err)
-		h.obs.Log.Panic().Err(err).Msg("Unable to commit transaction")
+		return errors.Wrap(err, "unable to commit transaction")
 	}
+	return nil
 }
 
 // LocationCount returns the number of rows in tracked_location table
 func (h *Handler) LocationCount() (int, error) {
-	h.ensureOpen()
 	h.dbLock.RLock()
 	defer h.dbLock.RUnlock()
 
@@ -256,7 +247,6 @@ func (h *Handler) LocationCount() (int, error) {
 
 // DatapointCount returns the number of rows in datapoint table matching the given period
 func (h *Handler) DatapointCount(start time.Time, end time.Time) (int, error) {
-	h.ensureOpen()
 	h.dbLock.RLock()
 	defer h.dbLock.RUnlock()
 
@@ -273,7 +263,6 @@ func (h *Handler) DatapointCount(start time.Time, end time.Time) (int, error) {
 // Precompute returns the row from the `precompute` table that matches the given lat+lon.
 // lat and lon are assumed to be already normalized.
 func (h *Handler) Precompute(lat, lon string) (Precompute, error) {
-	h.ensureOpen()
 	h.dbLock.RLock()
 	defer h.dbLock.RUnlock()
 	var result Precompute
@@ -289,7 +278,6 @@ func (h *Handler) Precompute(lat, lon string) (Precompute, error) {
 // Housekeeping will analyze, optimize, and vacuum the database.
 // This should be used by the loader to prepare the db for the api server
 func (h *Handler) Housekeeping() error {
-	h.ensureOpen()
 	h.dbLock.RLock()
 	defer h.dbLock.RUnlock()
 	h.obs.Log.Info().Msg("Doing some housekeeping")
@@ -366,7 +354,6 @@ func (h *Handler) BackupTo(filename string) error {
 		return errors.Wrap(err, "unable to remove existing file")
 	}
 
-	h.ensureOpen()
 	// `vacuum into` is used as a simple way to create the backup
 	_, err = h.db.Exec(`VACUUM INTO ?`, filename)
 	if err != nil {
@@ -414,12 +401,7 @@ func (h *Handler) BackupTo(filename string) error {
 //Eventual sync process: every day, the export file will be downloaded, connections
 // to the old file will be closed and new connections will use the new file
 func (h *Handler) DownloadExportedDB() error {
-	h.dbLock.Lock()
-	defer h.dbLock.Unlock()
 	h.obs.Log.Debug().Msg("Starting sync process")
-	if h.db != nil {
-		return h.db.Close()
-	}
 	dbFileStat, err := os.Stat(DefaultFile)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.Wrap(err, "unable to stat db file")
@@ -433,6 +415,16 @@ func (h *Handler) DownloadExportedDB() error {
 	if err != nil {
 		return errors.Wrap(err, "unable to download db")
 	}
+
+	h.obs.Log.Debug().Msg("Swapping in new db file")
+	h.dbLock.Lock()
+	defer h.dbLock.Unlock()
+	if h.db != nil {
+		err = h.db.Close()
+		if err != nil {
+			return errors.Wrap(err, "unable to close db")
+		}
+	}
 	err = os.Remove(DefaultFile)
 	if err != nil {
 		return errors.Wrap(err, "unable to delete existing db file")
@@ -441,22 +433,15 @@ func (h *Handler) DownloadExportedDB() error {
 	if err != nil {
 		return errors.Wrap(err, "unable to rename export")
 	}
+	h.openDB() //could/should refactor openDB to return err instead of panicking,
+	// then this function could try to handle errors by swapping the original db back in
 	h.obs.Log.Debug().Msg("Sync completed successfully")
 	return nil
 }
 
-// ensureOpen does what it says
-func (h *Handler) ensureOpen() {
-	if h.db == nil {
-		h.OpenDB()
-	}
-}
-
-func (h *Handler) IsOpen() bool {
-	return h.db != nil
-}
-
-func (h *Handler) Close() error {
+// Shutdown tells the Handler to close its connections.
+// The Handler shouldn't be reused after this method has been called.
+func (h *Handler) Shutdown() error {
 	h.dbLock.Lock()
 	defer h.dbLock.Unlock()
 	h.obs.Log.Debug().Msg("Closing database")

@@ -69,7 +69,7 @@ func main() {
 		if err := rclone.UploadToBucket(obs, exportFile+".gz"); err != nil {
 			obs.ReportError(err, "Upload failed")
 		}
-		if err := handler.Close(); err != nil {
+		if err := handler.Shutdown(); err != nil {
 			obs.ReportError(err, "Failed to close database")
 		}
 	} else {
@@ -140,7 +140,7 @@ func main() {
 		promCancel() // prom is cancelled :(
 		// wait for all other jobs to stop (if they even happen to be running at all)
 		scheduler.Stop()
-		if err := handler.Close(); err != nil {
+		if err := handler.Shutdown(); err != nil {
 			obs.ReportError(err, "Unable to close db")
 		}
 		obs.Log.Info().Msg("Daemon shutdown complete, buh bye now!")
@@ -158,9 +158,11 @@ func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database
 	obs.Log.Info().Msgf("Loading data for period from %s to %s", start.Format(time.RFC3339), end.Format(time.RFC3339))
 
 	// load all tracked locations, in batches
-	handler.OpenDB()
 	minUnseenID := 0
-	locations := handler.LocationPage(minUnseenID, start, end)
+	locations, err := handler.LocationPage(minUnseenID, start, end)
+	if err != nil {
+		obs.ReportError(err, "error while loading first location page")
+	}
 	for len(locations) > 0 {
 		// because of `order by` in sql query, I'm assuming slice will also be ordered properly
 		minID, maxID := locations[0].ID, locations[len(locations)-1].ID
@@ -176,11 +178,17 @@ func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database
 		obs.Log.Info().Msgf("Collected %d datapoints", len(datapoints))
 
 		if len(datapoints) > 0 {
-			handler.SaveDatapoints(datapoints)
+			err = handler.SaveDatapoints(datapoints)
+			if err != nil {
+				obs.ReportError(err, "unable to save datapoints")
+			}
 		}
 
 		//load next page
-		locations = handler.LocationPage(minUnseenID, start, end)
+		locations, err = handler.LocationPage(minUnseenID, start, end)
+		if err != nil {
+			obs.ReportError(err, "error while loading next location page")
+		}
 	}
 	obs.Log.Info().Msg("Received empty page from DB, we must be done. See ya!")
 }
