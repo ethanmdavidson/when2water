@@ -4,9 +4,11 @@ package database
 
 import (
 	"compress/gzip"
+	"git.sr.ht/~ethanmdavidson/when2water/internal/rclone"
 	"io"
 	"io/fs"
 	"os"
+	"sync"
 	"time"
 
 	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
@@ -18,7 +20,8 @@ import (
 )
 
 const (
-	DefaultConnection = "file:when2water.db"
+	DefaultFile       = "when2water.db"
+	DefaultConnection = "file:" + DefaultFile
 	// DefaultOpts the default options used when opening db connections.
 	/* Since the database will be opened in read-only mode when serving web
 	traffic, we can enable some extra settings that improve durability at the
@@ -39,10 +42,22 @@ a new connection, create a new handler and call OpenDB(). Don't reuse handlers
 after the connection has been closed.
 */
 type Handler struct {
-	obs        *observe.Observer
-	metrics    *metrics
+	//connection defines how to connect to the underlying database
 	connection string
-	db         *sqlx.DB
+	//db is the actual handle on the underlying database
+	db *sqlx.DB
+	//dbLock is used to coordinate swapping out the underlying sqlite file. Essentially
+	// it is a rwlock on the `db *sqlx.DB` field above. It has nothing to do with
+	// read/write sql statements; sqlite handles those internally.
+	dbLock sync.RWMutex
+
+	// precomputeLoadStmt is a prepared statement for selected from precompute table.
+	precomputeLoadStmt sqlx.Stmt
+
+	// observability stuff
+	obs              *observe.Observer
+	metrics          *metrics
+	dbStatsCollector *prometheus.Collector
 }
 
 // NewHandler creates a new Handler for the given connection.
@@ -50,9 +65,9 @@ type Handler struct {
 // opts must be a string of url-encoded options beginning with '&'.
 func NewHandler(connection string, opts string, baseObserver *observe.Observer) *Handler {
 	h := Handler{
+		connection: connection + DefaultOpts + opts,
 		obs:        baseObserver.SubObserver("db"),
 		metrics:    &metrics{},
-		connection: connection + DefaultOpts + opts,
 	}
 	h.metrics = h.initMetrics()
 
@@ -64,26 +79,45 @@ func NewHandler(connection string, opts string, baseObserver *observe.Observer) 
 // so you can use the connection directly or via helper functions on Handler.
 // Running the migrations on every new connection is wasteful, but saves me from needing
 // to integrate a separate migration tool.
-func (h *Handler) OpenDB() *sqlx.DB {
+func (h *Handler) OpenDB() {
+	h.dbLock.Lock()
+	defer h.dbLock.Unlock()
 	if h.db != nil {
-		h.obs.Log.Debug().Msg("Reusing existing connection")
-		return h.db
+		h.obs.Log.Warn().Msg("OpenDB() called when database already open")
+		return
 	}
 	h.obs.Log.Debug().Msgf("Opening database connection %s", h.connection)
 	h.db = sqlx.MustConnect("sqlite3", h.connection)
-	h.obs.Prom.MustRegister(collectors.NewDBStatsCollector(h.db.DB, "when2water"))
+
+	if h.dbStatsCollector != nil {
+		h.obs.Prom.Unregister(*h.dbStatsCollector)
+	}
+	collector := collectors.NewDBStatsCollector(h.db.DB, "when2water")
+	h.dbStatsCollector = &collector
+	h.obs.Prom.MustRegister(*h.dbStatsCollector)
 
 	h.obs.Log.Debug().Msg("Running migrations")
 	h.db.MustExec(trackedLocationSchema)
 	h.db.MustExec(datapointSchema)
+	h.db.MustExec(precomputeSchema)
 
-	return h.db
+	stmt, err := h.db.Preparex(`
+		SELECT precip_um, evap_um
+		FROM precompute where lat_dd = ? AND lon_dd = ?
+	`)
+	if err != nil {
+		h.obs.ReportError(err, "unable to create prepared statement!")
+		panic(err)
+	}
+	h.precomputeLoadStmt = *stmt
 }
 
 // LocationPage returns a list of up to 100 TrackedLocation objects which need to have data
 // loaded for the given time period.
 func (h *Handler) LocationPage(minUnseenID int, start time.Time, end time.Time) []TrackedLocation {
 	h.ensureOpen()
+	h.dbLock.RLock()
+	defer h.dbLock.RUnlock()
 	timer := prometheus.NewTimer(h.metrics.locationPageDuration)
 	defer timer.ObserveDuration()
 	var locations []TrackedLocation
@@ -111,6 +145,8 @@ func (h *Handler) LocationPage(minUnseenID int, start time.Time, end time.Time) 
 // to be saved, none of the passed datapoints will be saved).
 func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
 	h.ensureOpen()
+	h.dbLock.RLock()
+	defer h.dbLock.RUnlock()
 
 	tx := h.db.MustBegin()
 	//goland:noinspection SqlInsertValues due to false positive about id column not being set
@@ -153,6 +189,8 @@ func (h *Handler) SaveDatapoints(datapoints []Datapoint) {
 // Will roll back and panic if any location can't be saved.
 func (h *Handler) SaveLocations(locations []TrackedLocation) {
 	h.ensureOpen()
+	h.dbLock.RLock()
+	defer h.dbLock.RUnlock()
 
 	tx := h.db.MustBegin()
 	//goland:noinspection SqlInsertValues due to false positive about id column not being set
@@ -204,6 +242,8 @@ func (h *Handler) SaveLocations(locations []TrackedLocation) {
 // LocationCount returns the number of rows in tracked_location table
 func (h *Handler) LocationCount() (int, error) {
 	h.ensureOpen()
+	h.dbLock.RLock()
+	defer h.dbLock.RUnlock()
 
 	var count int
 	err := h.db.Get(&count, `SELECT count(*) from tracked_location`)
@@ -217,6 +257,8 @@ func (h *Handler) LocationCount() (int, error) {
 // DatapointCount returns the number of rows in datapoint table matching the given period
 func (h *Handler) DatapointCount(start time.Time, end time.Time) (int, error) {
 	h.ensureOpen()
+	h.dbLock.RLock()
+	defer h.dbLock.RUnlock()
 
 	var count int
 	err := h.db.Get(&count, `SELECT count(*) from datapoint where start=? and end=?`,
@@ -228,10 +270,28 @@ func (h *Handler) DatapointCount(start time.Time, end time.Time) (int, error) {
 	return count, nil
 }
 
+// Precompute returns the row from the `precompute` table that matches the given lat+lon.
+// lat and lon are assumed to be already normalized.
+func (h *Handler) Precompute(lat, lon string) (Precompute, error) {
+	h.ensureOpen()
+	h.dbLock.RLock()
+	defer h.dbLock.RUnlock()
+	var result Precompute
+	err := h.precomputeLoadStmt.Get(&result, lat, lon)
+	if err != nil {
+		return result, err
+	}
+	result.LatDeg = lat
+	result.LonDeg = lon
+	return result, nil
+}
+
 // Housekeeping will analyze, optimize, and vacuum the database.
 // This should be used by the loader to prepare the db for the api server
 func (h *Handler) Housekeeping() error {
 	h.ensureOpen()
+	h.dbLock.RLock()
+	defer h.dbLock.RUnlock()
 	h.obs.Log.Info().Msg("Doing some housekeeping")
 	timer := prometheus.NewTimer(h.metrics.housekeepingDuration)
 	defer timer.ObserveDuration()
@@ -246,6 +306,7 @@ func (h *Handler) Housekeeping() error {
 	if err != nil {
 		return err
 	}
+	//goland:noinspection SqlInsertValues due to false positive about id column not being set
 	_, err = h.db.Exec(`
 		INSERT into precompute (lat_dd, lon_dd, precip_um, evap_um)
 		SELECT lat_dd, lon_dd, sum(d.precip_um) as precip_um, sum(d.evap_um) as evap_um
@@ -297,6 +358,8 @@ func (h *Handler) Housekeeping() error {
 // Any existing file will be deleted, so do not use the same filename
 // as your current database!
 func (h *Handler) BackupTo(filename string) error {
+	h.dbLock.RLock()
+	defer h.dbLock.RUnlock()
 	h.obs.Log.Info().Msgf("Starting backup to %s", filename)
 	err := os.Remove(filename)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -346,6 +409,42 @@ func (h *Handler) BackupTo(filename string) error {
 	return nil
 }
 
+// DownloadExportedDB will download a db export, and overwrite the existing db.
+// It's not yet safe to use while there are open db connections.
+//Eventual sync process: every day, the export file will be downloaded, connections
+// to the old file will be closed and new connections will use the new file
+func (h *Handler) DownloadExportedDB() error {
+	h.dbLock.Lock()
+	defer h.dbLock.Unlock()
+	h.obs.Log.Debug().Msg("Starting sync process")
+	if h.db != nil {
+		return h.db.Close()
+	}
+	dbFileStat, err := os.Stat(DefaultFile)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.Wrap(err, "unable to stat db file")
+	}
+	if err == nil && dbFileStat.ModTime().Before(time.Now().Add(-6*time.Hour)) {
+		//db has been downloaded recently (<6hrs ago), no need to redownload
+		return nil
+	}
+
+	err = rclone.DownloadFromBucket(h.obs, "when2waterExport.db.gz")
+	if err != nil {
+		return errors.Wrap(err, "unable to download db")
+	}
+	err = os.Remove(DefaultFile)
+	if err != nil {
+		return errors.Wrap(err, "unable to delete existing db file")
+	}
+	err = os.Rename("when2waterExport.db", DefaultFile)
+	if err != nil {
+		return errors.Wrap(err, "unable to rename export")
+	}
+	h.obs.Log.Debug().Msg("Sync completed successfully")
+	return nil
+}
+
 // ensureOpen does what it says
 func (h *Handler) ensureOpen() {
 	if h.db == nil {
@@ -358,6 +457,8 @@ func (h *Handler) IsOpen() bool {
 }
 
 func (h *Handler) Close() error {
+	h.dbLock.Lock()
+	defer h.dbLock.Unlock()
 	h.obs.Log.Debug().Msg("Closing database")
 	if h.db != nil {
 		return h.db.Close()

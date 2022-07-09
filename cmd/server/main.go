@@ -3,8 +3,8 @@ package main
 import (
 	"database/sql"
 	_ "embed"
-	"errors"
 	"flag"
+	"github.com/pkg/errors"
 	"os"
 	"strconv"
 	"strings"
@@ -13,13 +13,11 @@ import (
 	"git.sr.ht/~ethanmdavidson/when2water/internal/common"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/database"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
-	"git.sr.ht/~ethanmdavidson/when2water/internal/rclone"
 	"github.com/goccy/go-json"
 	"github.com/gofiber/adaptor/v2"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/compress"
 	"github.com/gofiber/fiber/v2/middleware/limiter"
-	"github.com/jmoiron/sqlx"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -33,10 +31,10 @@ var style string
 
 // use versionString as ETag for all static responses, since they are embedded in the
 // executable they will only change when new revision is deployed.
-var etag string = common.VersionString[:16] //don't need full 40, first 16 should be more than enough
+var etag = common.VersionString[:16] //don't need full 40, first 16 should be more than enough
 
 // use startup time as LastModified time for all static assets
-var lastModified string = time.Now().In(time.UTC).Format(time.RFC1123)
+var lastModified = time.Now().In(time.UTC).Format(time.RFC1123)
 
 func main() {
 	debug := flag.Bool("debug", false, "sets log level to debug")
@@ -48,21 +46,18 @@ func main() {
 
 	baseObserver := observe.NewObserver(*pretty, dsn)
 	obs := baseObserver.SubObserver("server")
+	defer obs.Sentry.Flush(3 * time.Second)
 
 	obs.Log.Info().Msgf("Starting when2water server, version %s", common.VersionString)
 
-	//download db export (TODO: check if file is older than a few hours first)
-	//should this be done on a schedule while server is running?
-	// not sure how I would swap out the db connection
-	err := rclone.DownloadFromBucket(obs, "when2waterExport.db.gz")
-	if err != nil {
-		obs.ReportError(err, "unable to download db")
-		//panic(err)
-	}
-
 	dbHandler := database.NewHandler(database.DefaultConnection, "&mode=ro&immutable=true", baseObserver)
-	db := dbHandler.OpenDB()
-	reqHandler := newHandler(db, obs)
+	err := dbHandler.DownloadExportedDB()
+	if err != nil {
+		obs.ReportError(err, "Unable to sync with exported db")
+		panic(err)
+	}
+	dbHandler.OpenDB()
+	reqHandler := newHandler(dbHandler, obs)
 	defer func(handler *database.Handler) {
 		err := handler.Close()
 		if err != nil {
@@ -112,16 +107,16 @@ func main() {
 }
 
 type handler struct {
-	db  *sqlx.DB
-	obs *observe.Observer
-	m   *metrics
+	dbHandler *database.Handler
+	obs       *observe.Observer
+	m         *metrics
 }
 
-func newHandler(db *sqlx.DB, obs *observe.Observer) *handler {
+func newHandler(dbHandler *database.Handler, obs *observe.Observer) *handler {
 	return &handler{
-		db:  db,
-		obs: obs,
-		m:   initMetrics(obs.Prom),
+		dbHandler: dbHandler,
+		obs:       obs,
+		m:         initMetrics(obs.Prom),
 	}
 }
 
@@ -186,14 +181,6 @@ func (h *handler) locationRedirect(path string) (string, fiber.Handler) {
 }
 
 func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
-	stmt, err := h.db.Preparex(`
-		SELECT precip_um, evap_um
-		FROM precompute where lat_dd = ? AND lon_dd = ?
-	`)
-	if err != nil {
-		h.obs.ReportError(err, "unable to prepare rollingSumsForLatLon SQL statement")
-		panic(err)
-	}
 	return path, func(c *fiber.Ctx) error {
 		start := time.Now()
 		defer h.m.collect(start, path, c)
@@ -209,8 +196,7 @@ func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 			return c.Status(400).SendString("Invalid lon " + lon)
 		}
 
-		var result database.Precompute
-		err = stmt.Get(&result, normLat, normLon)
+		result, err := h.dbHandler.Precompute(normLat, normLon)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				// TODO: show html page prompting user to request tracking
@@ -219,8 +205,6 @@ func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 			h.obs.Log.Error().Err(err).Msg("Unable to load data")
 			return c.Status(500).SendString("Unable to load data")
 		}
-		result.LatDeg = normLat
-		result.LonDeg = normLon
 
 		header := &c.Response().Header
 		header.Set(fiber.HeaderContentType, "application/json; charset=utf-8")

@@ -161,7 +161,8 @@ func TestHousekeeping(t *testing.T) {
 func setupConnection() (*Handler, *sqlx.DB) {
 	observer := observe.NewObserver(true, "")
 	handler := NewHandler(":memory:", "", observer)
-	return handler, handler.OpenDB()
+	handler.OpenDB()
+	return handler, handler.db
 }
 
 var testDatapoints = []Datapoint{

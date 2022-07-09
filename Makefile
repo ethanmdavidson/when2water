@@ -41,8 +41,7 @@ prep: phony
 	sudo apt install build-essential # build-essential is required for cgo (which is required by sqlite)
 	## Useful for other operations
 	go install honnef.co/go/tools/cmd/staticcheck@latest # staticcheck: grants -1 flexibility and +5 sanity
-	go install github.com/google/go-licenses@latest
-	sudo apt install sqlite3 # sqlite cli, for manually looking at the db
+	sudo apt install sqlite3 # sqlite cli, for working with the db
 
 install: build phony
 	sudo systemctl stop when2water-loader.service
