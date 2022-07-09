@@ -19,7 +19,7 @@ type metrics struct {
 	cacheSize prometheus.GaugeFunc
 }
 
-func (h *Handler) initMetrics() *metrics {
+func (b *SQLiteBus) initMetrics() *metrics {
 	result := metrics{
 		locationPageDuration: prometheus.NewSummary(prometheus.SummaryOpts{
 			Name:       "db_location_page_duration",
@@ -46,8 +46,8 @@ func (h *Handler) initMetrics() *metrics {
 			Help: "Number of rows in tracked_location table",
 		}, func() float64 {
 			result := 0.0
-			if h != nil && h.db != nil {
-				_ = h.db.Get(&result, `select count() from tracked_location`)
+			if b != nil && b.db != nil {
+				_ = b.db.Get(&result, `select count() from tracked_location`)
 			}
 			return result
 		}),
@@ -56,8 +56,8 @@ func (h *Handler) initMetrics() *metrics {
 			Help: "Number of rows in datapoint table",
 		}, func() float64 {
 			result := 0.0
-			if h != nil && h.db != nil {
-				_ = h.db.Get(&result, `select count() from datapoint`)
+			if b != nil && b.db != nil {
+				_ = b.db.Get(&result, `select count() from datapoint`)
 			}
 			return result
 		}),
@@ -66,8 +66,8 @@ func (h *Handler) initMetrics() *metrics {
 			Help: "Number of pages (see page_count pragma)",
 		}, func() float64 {
 			result := 0.0
-			if h != nil && h.db != nil {
-				_ = h.db.Get(&result, `pragma page_count`)
+			if b != nil && b.db != nil {
+				_ = b.db.Get(&result, `pragma page_count`)
 			}
 			return result
 		}),
@@ -76,8 +76,8 @@ func (h *Handler) initMetrics() *metrics {
 			Help: "Size of pages (see page_size pragma)",
 		}, func() float64 {
 			result := 0.0
-			if h != nil && h.db != nil {
-				_ = h.db.Get(&result, `pragma page_size`)
+			if b != nil && b.db != nil {
+				_ = b.db.Get(&result, `pragma page_size`)
 			}
 			return result
 		}),
@@ -86,13 +86,13 @@ func (h *Handler) initMetrics() *metrics {
 			Help: "Max number of pages in cache (see cache_size pragma)",
 		}, func() float64 {
 			result := 0.0
-			if h != nil && h.db != nil {
-				_ = h.db.Get(&result, `pragma cache_size`)
+			if b != nil && b.db != nil {
+				_ = b.db.Get(&result, `pragma cache_size`)
 			}
 			return result
 		}),
 	}
-	h.obs.Prom.MustRegister(
+	b.obs.Prom.MustRegister(
 		result.locationPageDuration,
 		result.insertDatapointDuration,
 		result.insertLocationDuration,

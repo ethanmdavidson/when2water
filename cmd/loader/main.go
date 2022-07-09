@@ -49,7 +49,7 @@ func main() {
 
 	defer obs.Sentry.Flush(3 * time.Second)
 	api := ndfd.NewNDFDApi(baseObserver)
-	handler := database.NewHandler(database.DefaultConnection, "", baseObserver)
+	dbBus := database.NewSQLiteBus(database.DefaultConnection, "", baseObserver)
 
 	obs.Log.Info().Msgf("Starting when2water-loader, version %s", common.VersionString)
 
@@ -58,18 +58,18 @@ func main() {
 		if *metrics {
 			obs.Log.Warn().Msg("Metrics exporter only works in daemon mode")
 		}
-		loadDataForTomorrow(obs, api, handler)
+		loadDataForTomorrow(obs, api, dbBus)
 
-		if err := handler.Housekeeping(); err != nil {
+		if err := dbBus.Housekeeping(); err != nil {
 			obs.ReportError(err, "Housekeeping failed")
 		}
-		if err := handler.BackupTo(exportFile); err != nil {
+		if err := dbBus.BackupTo(exportFile); err != nil {
 			obs.ReportError(err, "Backup failed")
 		}
 		if err := rclone.UploadToBucket(obs, exportFile+".gz"); err != nil {
 			obs.ReportError(err, "Upload failed")
 		}
-		if err := handler.Shutdown(); err != nil {
+		if err := dbBus.Shutdown(); err != nil {
 			obs.ReportError(err, "Failed to close database")
 		}
 	} else {
@@ -82,12 +82,12 @@ func main() {
 		// 10pm est is 2am utc, and 11am est is 3pm utc
 		_, err := scheduler.Every(1).Day().At("02:22").At("15:11").Do(
 			func() {
-				loadDataForTomorrow(obs, api, handler)
+				loadDataForTomorrow(obs, api, dbBus)
 
-				if err := handler.Housekeeping(); err != nil {
+				if err := dbBus.Housekeeping(); err != nil {
 					obs.ReportError(err, "Housekeeping failed!")
 				}
-				if err := handler.BackupTo(exportFile); err != nil {
+				if err := dbBus.BackupTo(exportFile); err != nil {
 					obs.ReportError(err, "Backup failed")
 				}
 				if err := rclone.UploadToBucket(obs, exportFile+".gz"); err != nil {
@@ -118,7 +118,7 @@ func main() {
 			obs.Log.Info().Msg("Not scheduling health check because no URL set in W2W_HEALTH_CHECK_URL")
 		} else {
 			obs.Log.Info().Msgf("Scheduling health check with url '%s'", url)
-			_, err = scheduler.Every(12).Hours().Do(func() { healthCheck(url, obs, handler) })
+			_, err = scheduler.Every(12).Hours().Do(func() { healthCheck(url, obs, dbBus) })
 			if err != nil {
 				obs.Sentry.CaptureException(err)
 				obs.Log.Fatal().Err(err).Msg("Error scheduling health check")
@@ -140,14 +140,14 @@ func main() {
 		promCancel() // prom is cancelled :(
 		// wait for all other jobs to stop (if they even happen to be running at all)
 		scheduler.Stop()
-		if err := handler.Shutdown(); err != nil {
+		if err := dbBus.Shutdown(); err != nil {
 			obs.ReportError(err, "Unable to close db")
 		}
 		obs.Log.Info().Msg("Daemon shutdown complete, buh bye now!")
 	}
 }
 
-func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database.Handler) {
+func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, dbBus *database.SQLiteBus) {
 	// query NDFD API for tomorrow's data
 	tomorrow := time.Now().Add(24 * time.Hour)
 	start := time.Date(tomorrow.Year(), tomorrow.Month(), tomorrow.Day(),
@@ -159,7 +159,7 @@ func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database
 
 	// load all tracked locations, in batches
 	minUnseenID := 0
-	locations, err := handler.LocationPage(minUnseenID, start, end)
+	locations, err := dbBus.LocationPage(minUnseenID, start, end)
 	if err != nil {
 		obs.ReportError(err, "error while loading first location page")
 	}
@@ -178,14 +178,14 @@ func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, handler *database
 		obs.Log.Info().Msgf("Collected %d datapoints", len(datapoints))
 
 		if len(datapoints) > 0 {
-			err = handler.SaveDatapoints(datapoints)
+			err = dbBus.SaveDatapoints(datapoints)
 			if err != nil {
 				obs.ReportError(err, "unable to save datapoints")
 			}
 		}
 
 		//load next page
-		locations, err = handler.LocationPage(minUnseenID, start, end)
+		locations, err = dbBus.LocationPage(minUnseenID, start, end)
 		if err != nil {
 			obs.ReportError(err, "error while loading next location page")
 		}
@@ -230,7 +230,7 @@ func prometheusServer(obs *observe.Observer, ctx context.Context) {
 // to set up your own monitor service if desired.
 // The health check is separate from the data collection function because
 // I felt like that would provide a more robust check.
-func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
+func healthCheck(url string, obs *observe.Observer, dbBus *database.SQLiteBus) {
 	// check that today's data was successfully collected
 	today := time.Now()
 	start := time.Date(today.Year(), today.Month(), today.Day(),
@@ -239,8 +239,8 @@ func healthCheck(url string, obs *observe.Observer, handler *database.Handler) {
 		24, 0, 0, 0, time.UTC)
 	log := obs.Log.With().Time("start", start).Time("end", end).Logger()
 	log.Debug().Msgf("Starting health check to %s", url)
-	//numLocations := handler.LocationCount()
-	numDatapoints, err := handler.DatapointCount(start, end)
+	//numLocations := dbBus.LocationCount()
+	numDatapoints, err := dbBus.DatapointCount(start, end)
 	if err != nil {
 		obs.ReportError(err, "Unable to get datapoint count")
 		numDatapoints = 0

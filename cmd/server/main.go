@@ -50,19 +50,19 @@ func main() {
 
 	obs.Log.Info().Msgf("Starting when2water server, version %s", common.VersionString)
 
-	dbHandler := database.NewHandler(database.DefaultConnection, "&mode=ro&immutable=true", baseObserver)
-	err := dbHandler.DownloadExportedDB()
+	dbBus := database.NewSQLiteBus(database.DefaultConnection, "&mode=ro&immutable=true", baseObserver)
+	err := dbBus.DownloadExportedDB()
 	if err != nil {
 		obs.ReportError(err, "Unable to sync with exported db")
 		panic(err)
 	}
-	reqHandler := newHandler(dbHandler, obs)
-	defer func(handler *database.Handler) {
+	reqHandler := newHandler(dbBus, obs)
+	defer func(handler *database.SQLiteBus) {
 		err := handler.Shutdown()
 		if err != nil {
 			obs.ReportError(err, "Failed to close the database")
 		}
-	}(dbHandler)
+	}(dbBus)
 
 	app := fiber.New(fiber.Config{
 		// prefork is disabled for now since it causes problems with metrics
@@ -106,16 +106,16 @@ func main() {
 }
 
 type handler struct {
-	dbHandler *database.Handler
-	obs       *observe.Observer
-	m         *metrics
+	dbBus *database.SQLiteBus
+	obs   *observe.Observer
+	m     *metrics
 }
 
-func newHandler(dbHandler *database.Handler, obs *observe.Observer) *handler {
+func newHandler(dbBus *database.SQLiteBus, obs *observe.Observer) *handler {
 	return &handler{
-		dbHandler: dbHandler,
-		obs:       obs,
-		m:         initMetrics(obs.Prom),
+		dbBus: dbBus,
+		obs:   obs,
+		m:     initMetrics(obs.Prom),
 	}
 }
 
@@ -195,7 +195,7 @@ func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 			return c.Status(400).SendString("Invalid lon " + lon)
 		}
 
-		result, err := h.dbHandler.Precompute(normLat, normLon)
+		result, err := h.dbBus.Precompute(normLat, normLon)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				// TODO: show html page prompting user to request tracking
