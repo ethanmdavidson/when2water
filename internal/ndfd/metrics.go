@@ -1,7 +1,7 @@
 package ndfd
 
 import (
-	"github.com/machinerychorus/when2water/internal/observe"
+	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )

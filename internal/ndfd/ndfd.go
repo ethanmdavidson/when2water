@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/machinerychorus/when2water/internal/database"
-	"github.com/machinerychorus/when2water/internal/observe"
+	"git.sr.ht/~ethanmdavidson/when2water/internal/database"
+	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
 	"github.com/pkg/errors"
 	"github.com/prometheus/client_golang/prometheus"
 )

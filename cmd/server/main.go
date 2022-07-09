@@ -10,16 +10,16 @@ import (
 	"strings"
 	"time"
 
+	"git.sr.ht/~ethanmdavidson/when2water/internal/common"
+	"git.sr.ht/~ethanmdavidson/when2water/internal/database"
+	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
+	"git.sr.ht/~ethanmdavidson/when2water/internal/rclone"
 	"github.com/goccy/go-json"
 	"github.com/gofiber/adaptor/v2"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/compress"
 	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/jmoiron/sqlx"
-	"github.com/machinerychorus/when2water/internal/common"
-	"github.com/machinerychorus/when2water/internal/database"
-	"github.com/machinerychorus/when2water/internal/observe"
-	"github.com/machinerychorus/when2water/internal/rclone"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -165,7 +165,7 @@ func (h *handler) waterCSS(path string) (string, fiber.Handler) {
 	}
 }
 
-func (h * handler) locationRedirect(path string) (string, fiber.Handler) {
+func (h *handler) locationRedirect(path string) (string, fiber.Handler) {
 	return path, func(c *fiber.Ctx) error {
 		start := time.Now()
 		defer h.m.collect(start, path, c)
@@ -180,7 +180,7 @@ func (h * handler) locationRedirect(path string) (string, fiber.Handler) {
 		if err != nil {
 			return c.Status(400).SendString("Invalid longitude " + lon)
 		}
-		c.Set("Location", "/data/" + normLat + "/" + normLon)
+		c.Set("Location", "/data/"+normLat+"/"+normLon)
 		return c.SendStatus(303)
 	}
 }

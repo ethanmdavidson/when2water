@@ -9,8 +9,8 @@ import (
 	"os"
 	"time"
 
+	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
 	"github.com/jmoiron/sqlx"
-	"github.com/machinerychorus/when2water/internal/observe"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/pkg/errors"
 	"github.com/prometheus/client_golang/prometheus"

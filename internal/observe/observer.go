@@ -10,8 +10,8 @@ import (
 	"os"
 	"time"
 
+	"git.sr.ht/~ethanmdavidson/when2water/internal/common"
 	"github.com/getsentry/sentry-go"
-	"github.com/machinerychorus/when2water/internal/common"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/rs/zerolog"

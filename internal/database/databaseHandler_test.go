@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
 	"github.com/jmoiron/sqlx"
-	"github.com/machinerychorus/when2water/internal/observe"
 )
 
 func TestDatabaseInitialization(*testing.T) {

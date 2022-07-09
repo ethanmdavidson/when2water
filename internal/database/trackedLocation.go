@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/machinerychorus/when2water/internal/fastfloat"
+	"git.sr.ht/~ethanmdavidson/when2water/internal/fastfloat"
 )
 
 // locations are stored as text-encoded decimal degrees, e.g. "43.14", "-77.57".

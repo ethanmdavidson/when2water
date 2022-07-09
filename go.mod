@@ -1,4 +1,4 @@
-module github.com/machinerychorus/when2water
+module git.sr.ht/~ethanmdavidson/when2water
 
 go 1.18
 

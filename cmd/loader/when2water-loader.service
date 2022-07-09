@@ -1,11 +1,11 @@
 #This service file configures the loader daemon to run under systemd supervision.
-#It doesn't really add much except for a standard way to leave it running in 
+#It doesn't really add much except for a standard way to leave it running in
 # the background with automatic restarts. The loader should work just as well
 # if you run it from cron, or any other scheduler/supervisor you desire.
 
 [Unit]
 Description="when2water loader daemon"
-Documentation="https://github.com/MachineryChorus/when2water"
+Documentation="https://git.sr.ht/~ethanmdavidson/when2water"
 
 [Service]
 Type=exec
