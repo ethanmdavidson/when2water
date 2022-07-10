@@ -72,6 +72,11 @@ func NewSQLiteBus(connection string, opts string, baseObserver *observe.Observer
 		metrics:          &metrics{},
 	}
 	h.metrics = h.initMetrics()
+
+	// run download method, to make sure the db file exists.
+	// this is sloppy and lazy, will need to refactor at some point.
+	_ = h.DownloadExportedDB()
+
 	h.openDB()
 
 	return &h
@@ -81,8 +86,6 @@ func NewSQLiteBus(connection string, opts string, baseObserver *observe.Observer
 // Running the migrations every time is a little wasteful/inelegant, but makes it a
 // little simpler to work with the database (tables are guaranteed to be present)
 func (b *SQLiteBus) openDB() {
-	b.dbLock.Lock()
-	defer b.dbLock.Unlock()
 	if b.db != nil {
 		b.obs.Log.Warn().Msg("OpenDB() called when database already open")
 		return
@@ -410,7 +413,8 @@ func (b *SQLiteBus) DownloadExportedDB() error {
 		//A better approach here might be to cache the sha1 and then check
 		// if the sha1 of the remote file has changed, and/or track when
 		// the last file was downloaded and check the modtime of the remote file.
-		return nil
+		b.obs.Log.Debug().Msgf("Skipping download because db is recent: %s", dbFileStat.ModTime().String())
+		return errors.New("db is already up to date")
 	}
 
 	err = rclone.DownloadFromBucket(b.obs, "when2waterExport.db.gz")
@@ -422,14 +426,18 @@ func (b *SQLiteBus) DownloadExportedDB() error {
 	b.dbLock.Lock()
 	defer b.dbLock.Unlock()
 	if b.db != nil {
-		err = b.db.Close()
+		err := b.db.Close()
 		if err != nil {
 			return errors.Wrap(err, "unable to close db")
 		}
 	}
-	err = os.Remove(DefaultFile) //should rename to backup file instead of deleting immediately
-	if err != nil {
-		return errors.Wrap(err, "unable to delete existing db file")
+	err = os.Remove(DefaultFile+".bak")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.Wrap(err, "unable to delete existing backup file")
+	}
+	err = os.Rename(DefaultFile, DefaultFile+".bak")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.Wrap(err, "unable to remove existing db file")
 	}
 	err = os.Rename("when2waterExport.db", DefaultFile)
 	if err != nil {
