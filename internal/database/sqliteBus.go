@@ -397,7 +397,6 @@ func (b *SQLiteBus) BackupTo(filename string) error {
 }
 
 // DownloadExportedDB will download a db export, and overwrite the existing db.
-// It's not yet safe to use while there are open db connections.
 //Eventual sync process: every day, the export file will be downloaded, connections
 // to the old file will be closed and new connections will use the new file
 func (b *SQLiteBus) DownloadExportedDB() error {
@@ -407,7 +406,10 @@ func (b *SQLiteBus) DownloadExportedDB() error {
 		return errors.Wrap(err, "unable to stat db file")
 	}
 	if err == nil && dbFileStat.ModTime().Before(time.Now().Add(-6*time.Hour)) {
-		//db has been downloaded recently (<6hrs ago), no need to redownload
+		//db has been downloaded recently (<6hrs ago), no need to redownload.
+		//A better approach here might be to cache the sha1 and then check
+		// if the sha1 of the remote file has changed, and/or track when
+		// the last file was downloaded and check the modtime of the remote file.
 		return nil
 	}
 
@@ -425,7 +427,7 @@ func (b *SQLiteBus) DownloadExportedDB() error {
 			return errors.Wrap(err, "unable to close db")
 		}
 	}
-	err = os.Remove(DefaultFile)
+	err = os.Remove(DefaultFile) //should rename to backup file instead of deleting immediately
 	if err != nil {
 		return errors.Wrap(err, "unable to delete existing db file")
 	}

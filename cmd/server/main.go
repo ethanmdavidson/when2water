@@ -4,11 +4,13 @@ import (
 	"database/sql"
 	_ "embed"
 	"flag"
-	"github.com/pkg/errors"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-co-op/gocron"
+	"github.com/pkg/errors"
 
 	"git.sr.ht/~ethanmdavidson/when2water/internal/common"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/database"
@@ -51,19 +53,30 @@ func main() {
 	obs.Log.Info().Msgf("Starting when2water server, version %s", common.VersionString)
 
 	dbBus := database.NewSQLiteBus(database.DefaultConnection, "&mode=ro&immutable=true", baseObserver)
-	err := dbBus.DownloadExportedDB()
-	if err != nil {
-		obs.ReportError(err, "Unable to sync with exported db")
-		panic(err)
-	}
-	reqHandler := newHandler(dbBus, obs)
-	defer func(handler *database.SQLiteBus) {
-		err := handler.Shutdown()
+	defer func(dbBus *database.SQLiteBus) {
+		err := dbBus.Shutdown()
 		if err != nil {
-			obs.ReportError(err, "Failed to close the database")
+			obs.ReportError(err, "database did not shut down gracefully")
 		}
 	}(dbBus)
 
+	//start scheduler
+	scheduler := gocron.NewScheduler(time.UTC)
+	defer scheduler.Stop()
+	// download is scheduled for 1 hour after the loader's loadDataForTomorrow job
+	_, err := scheduler.Every(1).Day().At("03:22").At("16:11").Do(func() {
+		err := dbBus.DownloadExportedDB()
+		if err != nil {
+			obs.ReportError(err, "unable to download exported db")
+		}
+	})
+	if err != nil {
+		obs.ReportError(err, "Error scheduling db sync job")
+		panic(err)
+	}
+	scheduler.StartAsync()
+
+	reqHandler := newHandler(dbBus, obs)
 	app := fiber.New(fiber.Config{
 		// prefork is disabled for now since it causes problems with metrics
 		// collection, and depending on what hardware I end up running the server
@@ -99,10 +112,19 @@ func main() {
 	app.Get(reqHandler.locationRedirect("/locationRedirect"))
 	app.Get(reqHandler.rollingSumsForLatLon("/data/:lat/:lon"))
 
+	defer func(app *fiber.App) {
+		if err := app.Shutdown(); err != nil {
+			obs.ReportError(err, "server did not shut down gracefully")
+		}
+	}(app)
+
+	obs.Log.Info().Msg("starting server on port 3000")
 	err = app.Listen(":3000")
 	if err != nil {
-		obs.ReportError(err, "Server crashed")
+		obs.ReportError(err, "server has crashed")
 	}
+
+	obs.Log.Info().Msg(`Weary traveler / Resting now beside the road / Server has shut down`)
 }
 
 type handler struct {
