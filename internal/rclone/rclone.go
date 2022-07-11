@@ -118,44 +118,40 @@ func DownloadFromBucket(obs *observe.Observer, filename string) error {
 	//checksum
 	file, err := os.Open(filename)
 	if err != nil {
-		return errors.Wrap(err, "unable to open downloaded file")
+		return errors.Wrapf(err, "unable to open downloaded file %s", filename)
 	}
-	hash := sha1.New()
-	_, err = io.Copy(hash, file)
-	if err != nil {
-		return errors.Wrapf(err, "Failed to calculate hash of %s", filename)
-	}
-	checksum := fmt.Sprintf("%x", hash.Sum(nil))
-	obs.Log.Debug().Msgf("File %s has sha1 %s", filename, checksum)
 	defer func(file *os.File) {
 		err := file.Close()
 		if err != nil {
 			obs.ReportErrorf(err, "Unable to close %s", filename)
 		}
 	}(file)
+	hash := sha1.New()
+	_, err = io.Copy(hash, file)
+	if err != nil {
+		return errors.Wrapf(err, "Failed to calculate hash of %s", filename)
+	}
+	checksum := fmt.Sprintf("%x", hash.Sum(nil))
+	obs.Log.Info().Msgf("File %s has sha1 %s", filename, checksum)
 
 	if strings.HasSuffix(filename, ".gz") {
-		expandedFilename := strings.TrimPrefix(filename, ".gz")
-		_, err := file.Seek(0, io.SeekStart)
+		// file is already open from checksum process, just have to rewind it
+		_, err = file.Seek(0, io.SeekStart)
 		if err != nil {
 			return errors.Wrap(err, "unable to rewind file pointer")
 		}
-
-		expandedFile, err := os.Create(expandedFilename)
-		if err != nil {
-			return errors.Wrap(err, "unable to create expanded file")
-		}
-		defer func(expandedFile *os.File) {
-			err := expandedFile.Close()
-			if err != nil {
-				obs.ReportErrorf(err, "Unable to close %s", filename)
-			}
-		}(expandedFile)
-
 		gzReader, err := gzip.NewReader(file)
 		if err != nil {
 			return errors.Wrap(err, "unable to create gzip reader")
 		}
+
+		expandedFilename := strings.TrimSuffix(filename, ".gz")
+		obs.Log.Debug().Msgf("unzipping into file %s", expandedFilename)
+		expandedFile, err := os.Create(expandedFilename)
+		if err != nil {
+			return errors.Wrapf(err, "unable to create expanded file %s", expandedFilename)
+		}
+
 		_, err = io.Copy(expandedFile, gzReader)
 		if err != nil {
 			return errors.Wrap(err, "unable to decompress file")
@@ -164,8 +160,12 @@ func DownloadFromBucket(obs *observe.Observer, filename string) error {
 		if err != nil {
 			return errors.Wrap(err, "unable to flush/close gzip reader, expanded file may be corrupt")
 		}
+		err = expandedFile.Close()
+		if err != nil {
+			return errors.Wrapf(err, "Unable to close expanded file %s", expandedFilename)
+		}
 	}
 
-	obs.Log.Info().Msgf("Downloaded file")
+	obs.Log.Info().Msgf("Downloaded file successfully")
 	return nil
 }
