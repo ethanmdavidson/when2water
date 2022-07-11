@@ -47,7 +47,7 @@ func main() {
 	baseObserver := observe.NewObserver(*pretty, dsn)
 	obs := baseObserver.SubObserver("ldr")
 
-	defer obs.Sentry.Flush(3 * time.Second)
+	defer obs.Shutdown()
 	api := ndfd.NewNDFDApi(baseObserver)
 	dbBus := database.NewSQLiteBus(database.DefaultConnection, "", baseObserver)
 

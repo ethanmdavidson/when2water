@@ -75,7 +75,10 @@ func NewSQLiteBus(connection string, opts string, baseObserver *observe.Observer
 
 	// run download method, to make sure the db file exists.
 	// this is sloppy and lazy, will need to refactor at some point.
-	_ = h.DownloadExportedDB()
+	err := h.DownloadExportedDB()
+	if err != nil {
+		h.obs.ReportError(err, "unable to download db")
+	}
 
 	h.openDB()
 
@@ -414,7 +417,7 @@ func (b *SQLiteBus) DownloadExportedDB() error {
 		// if the sha1 of the remote file has changed, and/or track when
 		// the last file was downloaded and check the modtime of the remote file.
 		b.obs.Log.Debug().Msgf("Skipping download because db is recent: %s", dbFileStat.ModTime().String())
-		return errors.New("db is already up to date")
+		return nil
 	}
 
 	err = rclone.DownloadFromBucket(b.obs, "when2waterExport.db.gz")
@@ -431,7 +434,7 @@ func (b *SQLiteBus) DownloadExportedDB() error {
 			return errors.Wrap(err, "unable to close db")
 		}
 	}
-	err = os.Remove(DefaultFile+".bak")
+	err = os.Remove(DefaultFile + ".bak")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.Wrap(err, "unable to delete existing backup file")
 	}

@@ -39,8 +39,8 @@ var etag = common.VersionString[:16] //don't need full 40, first 16 should be mo
 var lastModified = time.Now().In(time.UTC).Format(time.RFC1123)
 
 func main() {
-	debug := flag.Bool("debug", false, "sets log level to debug")
-	pretty := flag.Bool("pretty", false, "enables pretty logging")
+	debug := flag.Bool("debug", true, "sets log level to debug")
+	pretty := flag.Bool("pretty", true, "enables pretty logging")
 	flag.Parse()
 	dsn := strings.TrimSpace(os.Getenv("W2W_SENTRY_DSN"))
 
@@ -48,10 +48,11 @@ func main() {
 
 	baseObserver := observe.NewObserver(*pretty, dsn)
 	obs := baseObserver.SubObserver("server")
-	defer obs.Sentry.Flush(3 * time.Second)
+	defer obs.Shutdown()
 
 	obs.Log.Info().Msgf("Starting when2water server, version %s", common.VersionString)
 
+	obs.Log.Info().Msg("Opening SQLiteBus")
 	dbBus := database.NewSQLiteBus(database.DefaultConnection, "&mode=ro&immutable=true", baseObserver)
 	defer func(dbBus *database.SQLiteBus) {
 		err := dbBus.Shutdown()
@@ -60,11 +61,12 @@ func main() {
 		}
 	}(dbBus)
 
-	//start scheduler
+	obs.Log.Info().Msg("Starting scheduler")
 	scheduler := gocron.NewScheduler(time.UTC)
 	defer scheduler.Stop()
 	// download is scheduled for 1 hour after the loader's loadDataForTomorrow job
 	_, err := scheduler.Every(1).Day().At("03:22").At("16:11").Do(func() {
+		obs.Log.Info().Msg("Starting db sync job")
 		err := dbBus.DownloadExportedDB()
 		if err != nil {
 			obs.ReportError(err, "unable to download exported db")

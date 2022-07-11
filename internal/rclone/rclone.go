@@ -13,6 +13,11 @@ import (
 
 	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
 	"github.com/pkg/errors"
+	// including all backends adds ~25MB to the binary, so for now
+	// I'm only including the ones I need.
+	//_ "github.com/rclone/rclone/backend/all"
+	_ "github.com/rclone/rclone/backend/b2"
+	_ "github.com/rclone/rclone/backend/local"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/operations"
 )
@@ -118,23 +123,24 @@ func DownloadFromBucket(obs *observe.Observer, filename string) error {
 	hash := sha1.New()
 	_, err = io.Copy(hash, file)
 	if err != nil {
-		obs.ReportErrorf(err, "Failed to calculate hash of %s", filename)
+		return errors.Wrapf(err, "Failed to calculate hash of %s", filename)
 	}
 	checksum := fmt.Sprintf("%x", hash.Sum(nil))
 	obs.Log.Debug().Msgf("File %s has sha1 %s", filename, checksum)
+	defer func(file *os.File) {
+		err := file.Close()
+		if err != nil {
+			obs.ReportErrorf(err, "Unable to close %s", filename)
+		}
+	}(file)
 
 	if strings.HasSuffix(filename, ".gz") {
 		expandedFilename := strings.TrimPrefix(filename, ".gz")
-		gzFile, err := os.Open(filename)
+		_, err := file.Seek(0, io.SeekStart)
 		if err != nil {
-			return errors.Wrap(err, "unable to open gzipped file")
+			return errors.Wrap(err, "unable to rewind file pointer")
 		}
-		defer func(gzFile *os.File) {
-			err := gzFile.Close()
-			if err != nil {
-				obs.ReportErrorf(err, "Unable to close %s", filename)
-			}
-		}(gzFile)
+
 		expandedFile, err := os.Create(expandedFilename)
 		if err != nil {
 			return errors.Wrap(err, "unable to create expanded file")
@@ -146,13 +152,13 @@ func DownloadFromBucket(obs *observe.Observer, filename string) error {
 			}
 		}(expandedFile)
 
-		gzReader, err := gzip.NewReader(gzFile)
+		gzReader, err := gzip.NewReader(file)
 		if err != nil {
 			return errors.Wrap(err, "unable to create gzip reader")
 		}
 		_, err = io.Copy(expandedFile, gzReader)
 		if err != nil {
-			return errors.Wrap(err, "unable to compress database")
+			return errors.Wrap(err, "unable to decompress file")
 		}
 		err = gzReader.Close()
 		if err != nil {
