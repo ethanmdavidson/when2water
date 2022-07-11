@@ -94,7 +94,7 @@ func main() {
 		Next: func(c *fiber.Ctx) bool {
 			return c.IP() == "127.0.0.1"
 		},
-		Max:        30,
+		Max:        60,
 		Expiration: 60 * time.Second,
 	}))
 	app.Use(compress.New(compress.Config{
