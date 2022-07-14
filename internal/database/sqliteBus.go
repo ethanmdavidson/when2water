@@ -411,7 +411,7 @@ func (b *SQLiteBus) DownloadExportedDB() error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.Wrap(err, "unable to stat db file")
 	}
-	if err == nil && dbFileStat.ModTime().Before(time.Now().Add(-6*time.Hour)) {
+	if err == nil && time.Since(dbFileStat.ModTime()) > 6*time.Hour {
 		//db has been downloaded recently (<6hrs ago), no need to redownload.
 		//A better approach here might be to cache the sha1 and then check
 		// if the sha1 of the remote file has changed, and/or track when
