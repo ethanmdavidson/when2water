@@ -88,6 +88,8 @@ func NewSQLiteBus(connection string, opts string, baseObserver *observe.Observer
 // openDB opens a DB connection and creates the schema.
 // Running the migrations every time is a little wasteful/inelegant, but makes it a
 // little simpler to work with the database (tables are guaranteed to be present)
+// This function doesn't use the dbLock, so you must make sure to acquire the
+// lock before calling this function!
 func (b *SQLiteBus) openDB() {
 	if b.db != nil {
 		b.obs.Log.Warn().Msg("OpenDB() called when database already open")
@@ -96,9 +98,6 @@ func (b *SQLiteBus) openDB() {
 	b.obs.Log.Debug().Msgf("Opening database connectionString %s", b.connectionString)
 	b.db = sqlx.MustConnect("sqlite3", b.connectionString)
 
-	if b.dbStatsCollector != nil {
-		b.obs.Prom.Unregister(*b.dbStatsCollector)
-	}
 	collector := collectors.NewDBStatsCollector(b.db.DB, "when2water")
 	b.dbStatsCollector = &collector
 	b.obs.Prom.MustRegister(*b.dbStatsCollector)
@@ -117,6 +116,26 @@ func (b *SQLiteBus) openDB() {
 		panic(err)
 	}
 	b.precomputeLoadStmt = stmt
+}
+
+// closeDB closes the database connection, and clears out any fields that depend
+// on that specific connection. This function doesn't use the dbLock so you must
+// make sure to acquire the lock before calling this function.
+func (b *SQLiteBus) closeDB() error {
+	var err error
+	if b.db != nil {
+		err = b.db.Close()
+		b.db = nil
+	}
+
+	if b.dbStatsCollector != nil {
+		b.obs.Prom.Unregister(*b.dbStatsCollector)
+		b.dbStatsCollector = nil
+	}
+
+	b.precomputeLoadStmt = nil
+
+	return err
 }
 
 // LocationPage returns a list of up to 100 TrackedLocation objects which need to have data
@@ -428,11 +447,9 @@ func (b *SQLiteBus) DownloadExportedDB() error {
 	b.obs.Log.Debug().Msg("Swapping in new db file")
 	b.dbLock.Lock()
 	defer b.dbLock.Unlock()
-	if b.db != nil {
-		err := b.db.Close()
-		if err != nil {
-			return errors.Wrap(err, "unable to close db")
-		}
+	err = b.closeDB()
+	if err != nil {
+		return errors.Wrap(err, "unable to close db")
 	}
 	err = os.Remove(DefaultFile + ".bak")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -458,8 +475,5 @@ func (b *SQLiteBus) Shutdown() error {
 	b.dbLock.Lock()
 	defer b.dbLock.Unlock()
 	b.obs.Log.Debug().Msg("Closing database")
-	if b.db != nil {
-		return b.db.Close()
-	}
-	return nil
+	return b.closeDB()
 }
