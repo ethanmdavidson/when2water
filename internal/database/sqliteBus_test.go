@@ -8,12 +8,16 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-func TestDatabaseInitialization(*testing.T) {
-	_, conn := setupConnection()
+func TestDatabaseSetupShutdown(t *testing.T) {
+	bus, conn := setupConnection()
 
 	//verify that all required tables got created
 	conn.MustExec("select * from datapoint")
 	conn.MustExec("select * from tracked_location")
+	err := bus.Shutdown()
+	if err != nil {
+		t.Error(err)
+	}
 }
 
 func TestHandler_SaveDatapoints(t *testing.T) {
@@ -153,7 +157,7 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	} else if count != 2 {
-		t.Errorf("Expected location count to be 2, was %d", count)
+		t.Errorf("Expected datapoint count to be 2, was %d", count)
 	}
 
 	start, _ = time.Parse(time.RFC3339, "2022-03-27T00:00:00Z")
@@ -162,7 +166,7 @@ func TestHandler_GetDatapointCount(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	} else if count != 0 {
-		t.Errorf("Expected location count to be 0, was %d", count)
+		t.Errorf("Expected datapoint count to be 0, was %d", count)
 	}
 }
 
@@ -177,6 +181,31 @@ func TestHousekeeping(t *testing.T) {
 	}
 	// make sure db connectionString didn't get closed
 	conn.MustExec("select * from datapoint")
+
+	// make sure a precompute row was created for each location
+	var count int
+	err = conn.Get(&count, `SELECT count(*) from precompute`)
+	if err != nil {
+		t.Error(err)
+	}
+	if count != 2 {
+		t.Errorf("expected 2 precompute records, got %d", count)
+	}
+}
+
+func TestPrecompute(t *testing.T) {
+	dbBus, _ := setupConnection()
+	_ = dbBus.SaveLocations(testLocations)
+	_ = dbBus.SaveDatapoints(testDatapoints)
+	_ = dbBus.Housekeeping()
+
+	pre, err := dbBus.Precompute(testLocations[0].LatDeg, testLocations[0].LonDeg)
+	if err != nil {
+		t.Error(err)
+	}
+	if pre.EvapMicron == 0 || pre.PrecipMicron == 0 {
+		t.Errorf("precompute values should not be zero: %v", pre)
+	}
 }
 
 func setupConnection() (*SQLiteBus, *sqlx.DB) {
@@ -186,7 +215,22 @@ func setupConnection() (*SQLiteBus, *sqlx.DB) {
 }
 
 var testDatapoints = []Datapoint{
-	{
+	{ // datapoints for a recent time period and collected recently
+		LocationID:   1,
+		Start:        time.Now().Add(-48 * time.Hour).Format(time.RFC3339),
+		End:          time.Now().Add(-24 * time.Hour).Format(time.RFC3339),
+		PrecipMicron: 66,
+		EvapMicron:   1337,
+		Collected:    time.Now().Format(time.RFC3339),
+	}, {
+		LocationID:   2,
+		Start:        time.Now().Add(-48 * time.Hour).Format(time.RFC3339),
+		End:          time.Now().Add(-24 * time.Hour).Format(time.RFC3339),
+		PrecipMicron: 420,
+		EvapMicron:   58008,
+		Collected:    time.Now().Format(time.RFC3339),
+	},
+	{ //datapoints from a fixed time period, collected recently
 		LocationID:   1,
 		Start:        "2022-03-25T00:00:00Z",
 		End:          "2022-03-26T00:00:00Z",
@@ -200,7 +244,8 @@ var testDatapoints = []Datapoint{
 		PrecipMicron: 420,
 		EvapMicron:   58008,
 		Collected:    time.Now().Format(time.RFC3339),
-	}, {
+	},
+	{ // datapoints with a fixed time period and collection date
 		LocationID:   1,
 		Start:        "2022-03-26T00:00:00Z",
 		End:          "2022-03-27T00:00:00Z",
@@ -214,8 +259,8 @@ var testDatapoints = []Datapoint{
 		PrecipMicron: 69,
 		EvapMicron:   66,
 		Collected:    "2022-03-25T00:00:00Z",
-	}, {
-		// this is a duplicate datapoint that won't get saved
+	},
+	{ // this is a duplicate datapoint that won't get saved
 		LocationID:   2,
 		Start:        "2022-03-26T00:00:00Z",
 		End:          "2022-03-27T00:00:00Z",

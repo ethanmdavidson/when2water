@@ -319,14 +319,17 @@ func (b *SQLiteBus) Housekeeping() error {
 	if err != nil {
 		return err
 	}
-	//goland:noinspection SqlInsertValues due to false positive about id column not being set
 	_, err = b.db.Exec(`
-		INSERT into precompute (lat_dd, lon_dd, precip_um, evap_um)
-		SELECT lat_dd, lon_dd, sum(d.precip_um) as precip_um, sum(d.evap_um) as evap_um
+		INSERT into precompute (lat_dd, lon_dd, precip_um, evap_um, as_of)
+		SELECT t.lat_dd,
+				t.lon_dd,
+				sum(d.precip_um) as precip_um,
+				sum(d.evap_um) as evap_um,
+				max(d.collected) as as_of
 			FROM datapoint d
 			LEFT JOIN tracked_location t on t.id = d.location_id
 			WHERE datetime(d.end) > datetime('now', '-7 days')
-			GROUP BY lat_dd, lon_dd`)
+			GROUP BY t.lat_dd, t.lon_dd`)
 	if err != nil {
 		return err
 	}
@@ -422,7 +425,7 @@ func (b *SQLiteBus) BackupTo(filename string) error {
 }
 
 // DownloadExportedDB will download a db export, and overwrite the existing db.
-//Eventual sync process: every day, the export file will be downloaded, connections
+// Sync process: every day, the export file will be downloaded, connections
 // to the old file will be closed and new connections will use the new file
 func (b *SQLiteBus) DownloadExportedDB() error {
 	b.obs.Log.Debug().Msg("Starting sync process")
