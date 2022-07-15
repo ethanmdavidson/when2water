@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	_ "embed"
 	"flag"
@@ -16,12 +17,10 @@ import (
 	"git.sr.ht/~ethanmdavidson/when2water/internal/database"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
 	"github.com/goccy/go-json"
-	"github.com/gofiber/adaptor/v2"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/compress"
 	"github.com/gofiber/fiber/v2/middleware/limiter"
 	_ "github.com/mattn/go-sqlite3"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 //go:embed static/index.html
@@ -41,6 +40,7 @@ var lastModified = time.Now().In(time.UTC).Format(time.RFC1123)
 func main() {
 	debug := flag.Bool("debug", true, "sets log level to debug")
 	pretty := flag.Bool("pretty", true, "enables pretty logging")
+	metrics := flag.Bool("metrics", true, "adds a prometheus exporter to the daemon")
 	flag.Parse()
 	dsn := strings.TrimSpace(os.Getenv("W2W_SENTRY_DSN"))
 
@@ -77,6 +77,18 @@ func main() {
 		panic(err)
 	}
 	scheduler.StartAsync()
+	if *metrics {
+		promCtx, promCancel := context.WithCancel(context.Background())
+		promJob, err := scheduler.Every(15).Minutes().SingletonMode().Do(observe.PrometheusServer, obs, promCtx)
+		if err != nil {
+			obs.Sentry.CaptureException(err)
+			obs.Log.Fatal().Err(err).Msg("Error scheduling prometheus server")
+		}
+		defer func() {
+			scheduler.Remove(promJob)
+			promCancel()
+		}()
+	}
 
 	reqHandler := newHandler(dbBus, obs)
 	app := fiber.New(fiber.Config{
@@ -104,10 +116,6 @@ func main() {
 		},
 		Level: compress.LevelBestSpeed,
 	}))
-
-	app.Get("/metrics", adaptor.HTTPHandler(promhttp.HandlerFor(obs.Prom, promhttp.HandlerOpts{
-		EnableOpenMetrics: true,
-	})))
 
 	app.Get(reqHandler.index("/"))
 	app.Get(reqHandler.waterCSS("/water.v2.1.1.min.css"))

@@ -47,5 +47,5 @@ processes = []
     timeout = "2s"
 
 [metrics]
-    port = 3000
+    port = 4444
     path = "/metrics"

@@ -17,10 +17,6 @@ import (
 	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/rclone"
 	"github.com/go-co-op/gocron"
-	"github.com/pkg/errors"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
-	_ "github.com/rclone/rclone/backend/b2"
-	_ "github.com/rclone/rclone/backend/local"
 )
 
 /** This daemon will query data from various APIs and save it into the database.
@@ -105,7 +101,7 @@ func main() {
 		promCtx, promCancel := context.WithCancel(context.Background())
 		var promJob *gocron.Job
 		if *metrics {
-			promJob, err = scheduler.Every(15).Minutes().SingletonMode().Do(prometheusServer, obs, promCtx)
+			promJob, err = scheduler.Every(15).Minutes().SingletonMode().Do(observe.PrometheusServer, obs, promCtx)
 			if err != nil {
 				obs.Sentry.CaptureException(err)
 				obs.Log.Fatal().Err(err).Msg("Error scheduling prometheus server")
@@ -191,37 +187,6 @@ func loadDataForTomorrow(obs *observe.Observer, api *ndfd.API, dbBus *database.S
 		}
 	}
 	obs.Log.Info().Msg("Received empty page from DB, we must be done. See ya!")
-}
-
-// prometheusServer runs a basic webserver for serving prometheus metrics.
-// It will only have one endpoint (/metrics). This function blocks until
-// the server encounters an error or the context is cancelled.
-func prometheusServer(obs *observe.Observer, ctx context.Context) {
-	obs.Log.Info().Msg("Starting prometheus server on port 4444")
-	http.Handle("/metrics", promhttp.HandlerFor(obs.Prom, promhttp.HandlerOpts{
-		EnableOpenMetrics: true,
-	}))
-	server := &http.Server{Addr: ":4444", Handler: nil}
-	crashed := make(chan error, 1)
-	go func() {
-		err := server.ListenAndServe()
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			crashed <- err
-		}
-	}()
-
-	select {
-	case <-ctx.Done():
-		obs.Log.Info().Msg("Prometheus context is finished")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			obs.ReportError(err, "Prometheus server did not shut down gracefully")
-		}
-	case err := <-crashed:
-		obs.ReportError(err, "Prometheus server has crashed")
-	}
-	obs.Log.Info().Msg("Prometheus job is exiting")
 }
 
 // healthCheck will ping a URL if today's datapoints were successfully collected.

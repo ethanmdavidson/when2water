@@ -6,7 +6,6 @@ require (
 	github.com/getsentry/sentry-go v0.13.0
 	github.com/go-co-op/gocron v1.15.0
 	github.com/goccy/go-json v0.9.8
-	github.com/gofiber/adaptor/v2 v2.1.24
 	github.com/gofiber/fiber/v2 v2.34.1
 	github.com/google/gofuzz v1.2.0
 	github.com/jmoiron/sqlx v1.3.5
@@ -25,7 +24,6 @@ require (
 	github.com/cespare/xxhash/v2 v2.1.2 // indirect
 	github.com/coreos/go-semver v0.3.0 // indirect
 	github.com/go-ole/go-ole v1.2.6 // indirect
-	github.com/gofiber/utils v0.1.2 // indirect
 	github.com/golang/protobuf v1.5.2 // indirect
 	github.com/jzelinskie/whirlpool v0.0.0-20201016144138-0675e54bb004 // indirect
 	github.com/klauspost/compress v1.15.7 // indirect
