@@ -108,7 +108,7 @@ func (b *SQLiteBus) openDB() {
 	b.db.MustExec(precomputeSchema)
 
 	stmt, err := b.db.Preparex(`
-		SELECT precip_um, evap_um
+		SELECT precip_um, evap_um, as_of
 		FROM precompute where lat_dd = ? AND lon_dd = ?
 	`)
 	if err != nil {

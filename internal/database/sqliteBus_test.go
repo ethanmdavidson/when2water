@@ -203,8 +203,8 @@ func TestPrecompute(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	if pre.EvapMicron == 0 || pre.PrecipMicron == 0 {
-		t.Errorf("precompute values should not be zero: %v", pre)
+	if pre.EvapMicron == 0 || pre.PrecipMicron == 0 || pre.AsOf == "" {
+		t.Errorf("precompute values should not be zero: %+v", pre)
 	}
 }
 
