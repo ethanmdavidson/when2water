@@ -1,0 +1,29 @@
+//-  :go:func Index()
+doctype html
+html(lang="en")
+    head
+		meta(charset='utf-8')
+		link(rel='stylesheet' href='water.v2.1.1.min.css')
+		title when2water
+		meta(name='description' content='when2water is a free service that helps you remember when you need to water your plants')
+		meta(name='viewport' content='width=device-width, initial-scale=1')
+		meta(property='og:title' content='when2water')
+		meta(property='og:type' content='website')
+		meta(property='og:url' content='TODO')
+		meta(property='og:image' content='TODO')
+		meta(name='theme-color' content='#efefef')
+	body
+		h1 when2water
+		p.
+			This site uses weather forecasts to estimate when your plants
+			need water (and how much)
+		p.
+			See some #[a(href='/data/43.11/-77.48') example data], or enter
+			your desired location:
+		form(action="/locationRedirect")
+			label(for='lat') Latitude:
+			input(type='text' id='lat' name='lat')
+			label(for='lon') Longitude:
+			input(type='text' id='lon' name='lon')
+			input(type='submit' value='Submit')
+	include footer.pug

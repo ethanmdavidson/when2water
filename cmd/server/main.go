@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"flag"
 	"os"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"github.com/go-co-op/gocron"
 	"github.com/pkg/errors"
 
+	"git.sr.ht/~ethanmdavidson/when2water/cmd/server/static"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/common"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/database"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
@@ -22,13 +22,6 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/limiter"
 	_ "github.com/mattn/go-sqlite3"
 )
-
-//go:embed static/index.html
-var index string
-
-// when this changes, make sure to change the url path as well, for cache busting
-//go:embed static/water.v2.1.1.min.css
-var style string
 
 // use versionString as ETag for all static responses, since they are embedded in the
 // executable they will only change when new revision is deployed.
@@ -43,6 +36,8 @@ func main() {
 	metrics := flag.Bool("metrics", true, "adds a prometheus exporter to the daemon")
 	flag.Parse()
 	dsn := strings.TrimSpace(os.Getenv("W2W_SENTRY_DSN"))
+	port := strings.TrimSpace(os.Getenv("W2W_PORT"))
+	metricsPort := strings.TrimSpace(os.Getenv("W2W_METRICS_PORT"))
 
 	observe.SetGlobalOptions(*debug)
 
@@ -79,7 +74,7 @@ func main() {
 	scheduler.StartAsync()
 	if *metrics {
 		promCtx, promCancel := context.WithCancel(context.Background())
-		promJob, err := scheduler.Every(15).Minutes().SingletonMode().Do(observe.PrometheusServer, obs, promCtx)
+		promJob, err := scheduler.Every(15).Minutes().SingletonMode().Do(observe.PrometheusServer, obs, promCtx, metricsPort)
 		if err != nil {
 			obs.Sentry.CaptureException(err)
 			obs.Log.Fatal().Err(err).Msg("Error scheduling prometheus server")
@@ -128,8 +123,11 @@ func main() {
 		}
 	}(app)
 
-	obs.Log.Info().Msg("starting server on port 3000")
-	err = app.Listen(":3000")
+	if port == "" {
+		port = "3000"
+	}
+	obs.Log.Info().Msgf("starting server on port %s", port)
+	err = app.Listen(":" + port)
 	if err != nil {
 		obs.ReportError(err, "server has crashed")
 	}
@@ -167,7 +165,8 @@ func (h *handler) index(path string) (string, fiber.Handler) {
 		header.Set(fiber.HeaderLastModified, lastModified)
 		header.Set(fiber.HeaderCacheControl, "max-age=86400")
 		header.Set(fiber.HeaderETag, etag)
-		return c.Status(200).SendString(index)
+		static.Jade_index(c.Response().BodyWriter())
+		return c.SendStatus(200)
 	}
 }
 
@@ -187,7 +186,7 @@ func (h *handler) waterCSS(path string) (string, fiber.Handler) {
 		// very long max-age is used because cache-busting happens via url change
 		header.Set(fiber.HeaderCacheControl, "max-age=31536000")
 		header.Set(fiber.HeaderETag, etag)
-		return c.Status(200).SendString(style)
+		return c.Status(200).SendString(static.Style)
 	}
 }
 

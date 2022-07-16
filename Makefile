@@ -39,9 +39,11 @@ clean: phony
 prep: phony
 	## Required for compilation
 	sudo apt install build-essential # build-essential is required for cgo (which is required by sqlite)
+	go install github.com/Joker/jade/cmd/jade@latest # used for embedding html pages
 	## Useful for other operations
-	go install honnef.co/go/tools/cmd/staticcheck@latest # staticcheck: grants -1 flexibility and +5 sanity
+	go install honnef.co/go/tools/cmd/staticcheck@latest # grants -1 flexibility and +5 sanity
 	sudo apt install sqlite3 # sqlite cli, for working with the db
+	go install go.k6.io/k6@latest # for load testing
 
 install: build phony
 	sudo systemctl stop when2water-loader.service

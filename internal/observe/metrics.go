@@ -12,12 +12,15 @@ import (
 // PrometheusServer runs a basic webserver for serving prometheus metrics.
 // It will only have one endpoint (/metrics). This function blocks until
 // the server encounters an error or the context is cancelled.
-func PrometheusServer(obs *Observer, ctx context.Context) {
-	obs.Log.Info().Msg("Starting prometheus server on port 4444")
+func PrometheusServer(obs *Observer, ctx context.Context, port string) {
+	if port == "" {
+		port = "4444"
+	}
+	obs.Log.Info().Msgf("Starting prometheus server on port %s", port)
 	http.Handle("/metrics", promhttp.HandlerFor(obs.Prom, promhttp.HandlerOpts{
 		EnableOpenMetrics: true,
 	}))
-	server := &http.Server{Addr: ":4444", Handler: nil}
+	server := &http.Server{Addr: ":" + port, Handler: nil}
 	crashed := make(chan error, 1)
 	go func() {
 		err := server.ListenAndServe()

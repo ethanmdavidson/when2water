@@ -37,6 +37,7 @@ func main() {
 	metrics := flag.Bool("metrics", false, "adds a prometheus exporter to the daemon")
 	flag.Parse()
 	dsn := strings.TrimSpace(os.Getenv("W2W_SENTRY_DSN"))
+	metricsPort := strings.TrimSpace(os.Getenv("W2W_METRICS_PORT"))
 
 	observe.SetGlobalOptions(*debug)
 
@@ -101,7 +102,7 @@ func main() {
 		promCtx, promCancel := context.WithCancel(context.Background())
 		var promJob *gocron.Job
 		if *metrics {
-			promJob, err = scheduler.Every(15).Minutes().SingletonMode().Do(observe.PrometheusServer, obs, promCtx)
+			promJob, err = scheduler.Every(15).Minutes().SingletonMode().Do(observe.PrometheusServer, obs, promCtx, metricsPort)
 			if err != nil {
 				obs.Sentry.CaptureException(err)
 				obs.Log.Fatal().Err(err).Msg("Error scheduling prometheus server")

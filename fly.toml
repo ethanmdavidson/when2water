@@ -13,7 +13,9 @@ processes = []
   BP_GO_TARGETS = "./cmd/server"
 
 [env]
-  PORT = "3000"
+  W2W_PORT = "3000"
+  W2W_METRICS_PORT = "4444"
+  GOGC = "200"
 
 [experimental]
   allowed_public_ports = []
