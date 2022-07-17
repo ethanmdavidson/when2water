@@ -23,10 +23,6 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-// use versionString as ETag for all static responses, since they are embedded in the
-// executable they will only change when new revision is deployed.
-var etag = common.VersionString[:16] //don't need full 40, first 16 should be more than enough
-
 // use startup time as LastModified time for all static assets
 var lastModified = time.Now().In(time.UTC).Format(time.RFC1123)
 
@@ -85,37 +81,11 @@ func main() {
 		}()
 	}
 
-	reqHandler := newHandler(dbBus, obs)
-	app := fiber.New(fiber.Config{
-		// prefork is disabled for now since it causes problems with metrics
-		// collection, and depending on what hardware I end up running the server
-		// on, prefork might not make much of a difference. I'll revisit this in the future
-		Prefork:      false,
-		ServerHeader: "when2water",
-		ReadTimeout:  5 * time.Second,
-		WriteTimeout: 5 * time.Second,
-		JSONDecoder:  json.Unmarshal,
-		JSONEncoder:  json.MarshalNoEscape, //faster, but cannot handle large objects
-	})
-	app.Use(limiter.New(limiter.Config{
-		Next: func(c *fiber.Ctx) bool {
-			return c.IP() == "127.0.0.1"
-		},
-		Max:        60,
-		Expiration: 60 * time.Second,
-	}))
-	app.Use(compress.New(compress.Config{
-		Next: func(c *fiber.Ctx) bool {
-			// data endpoints return tiny json objects, so never worthwhile to compress
-			return strings.HasPrefix(c.Path(), "/data")
-		},
-		Level: compress.LevelBestSpeed,
-	}))
-
-	app.Get(reqHandler.index("/"))
-	app.Get(reqHandler.waterCSS("/water.v2.1.1.min.css"))
-	app.Get(reqHandler.locationRedirect("/locationRedirect"))
-	app.Get(reqHandler.rollingSumsForLatLon("/data/:lat/:lon"))
+	// use versionString as ETag for all static responses, since they are embedded in the
+	// executable they will only change when new revision is deployed.
+	// Don't need full 40, first 16 should be more than enough.
+	reqHandler := newHandler(dbBus, obs, common.VersionString[:16])
+	app := reqHandler.createApp()
 
 	defer func(app *fiber.App) {
 		if err := app.Shutdown(); err != nil {
@@ -139,14 +109,52 @@ type handler struct {
 	dbBus *database.SQLiteBus
 	obs   *observe.Observer
 	m     *metrics
+	etag  string
 }
 
-func newHandler(dbBus *database.SQLiteBus, obs *observe.Observer) *handler {
+func newHandler(dbBus *database.SQLiteBus, obs *observe.Observer, etag string) *handler {
 	return &handler{
 		dbBus: dbBus,
 		obs:   obs,
 		m:     initMetrics(obs.Prom),
+		etag:  etag,
 	}
+}
+
+func (h *handler) createApp() *fiber.App {
+	app := fiber.New(fiber.Config{
+		// prefork is disabled for now since it causes problems with metrics
+		// collection, and depending on what hardware I end up running the server
+		// on, prefork might not make much of a difference. I'll revisit this in the future
+		Prefork:      false,
+		ServerHeader: "when2water",
+		ReadTimeout:  5 * time.Second,
+		WriteTimeout: 5 * time.Second,
+		JSONDecoder:  json.Unmarshal,
+		JSONEncoder:  json.MarshalNoEscape, //faster, but cannot handle large objects
+	})
+	app.Use(limiter.New(limiter.Config{
+		Next: func(c *fiber.Ctx) bool {
+			ip := c.IP()
+			return ip == "127.0.0.1"
+		},
+		Max:        60,
+		Expiration: 60 * time.Second,
+	}))
+	app.Use(compress.New(compress.Config{
+		Next: func(c *fiber.Ctx) bool {
+			// data endpoints return tiny json objects, so never worthwhile to compress
+			return strings.HasPrefix(c.Path(), "/data")
+		},
+		Level: compress.LevelBestSpeed,
+	}))
+
+	app.Get(h.index("/"))
+	app.Get(h.waterCSS("/water.v2.1.1.min.css"))
+	app.Get(h.locationRedirect("/locationRedirect"))
+	app.Get(h.rollingSumsForLatLon("/data/:lat/:lon"))
+
+	return app
 }
 
 func (h *handler) index(path string) (string, fiber.Handler) {
@@ -156,7 +164,7 @@ func (h *handler) index(path string) (string, fiber.Handler) {
 		defer h.m.collect(start, path, c)
 
 		reqETag := c.Get(fiber.HeaderIfNoneMatch)
-		if reqETag == etag {
+		if reqETag == h.etag {
 			return c.SendStatus(304)
 		}
 
@@ -164,7 +172,7 @@ func (h *handler) index(path string) (string, fiber.Handler) {
 		header.Set(fiber.HeaderContentType, "text/html; charset=utf-8")
 		header.Set(fiber.HeaderLastModified, lastModified)
 		header.Set(fiber.HeaderCacheControl, "max-age=86400")
-		header.Set(fiber.HeaderETag, etag)
+		header.Set(fiber.HeaderETag, h.etag)
 		static.Jade_index(c.Response().BodyWriter())
 		return c.SendStatus(200)
 	}
@@ -176,7 +184,7 @@ func (h *handler) waterCSS(path string) (string, fiber.Handler) {
 		defer h.m.collect(start, path, c)
 
 		reqETag := c.Get(fiber.HeaderIfNoneMatch)
-		if reqETag == etag {
+		if reqETag == h.etag {
 			return c.SendStatus(304)
 		}
 
@@ -185,7 +193,7 @@ func (h *handler) waterCSS(path string) (string, fiber.Handler) {
 		header.Set(fiber.HeaderLastModified, lastModified)
 		// very long max-age is used because cache-busting happens via url change
 		header.Set(fiber.HeaderCacheControl, "max-age=31536000")
-		header.Set(fiber.HeaderETag, etag)
+		header.Set(fiber.HeaderETag, h.etag)
 		return c.Status(200).SendString(static.Style)
 	}
 }
