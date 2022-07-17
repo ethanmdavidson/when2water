@@ -66,23 +66,16 @@ type SQLiteBus struct {
 // connectionString must be a connectionString string.
 // opts must be a string of url-encoded options beginning with '&'.
 func NewSQLiteBus(connection string, opts string, baseObserver *observe.Observer) *SQLiteBus {
-	h := SQLiteBus{
+	bus := SQLiteBus{
 		connectionString: connection + DefaultOpts + opts,
 		obs:              baseObserver.SubObserver("db"),
 		metrics:          &metrics{},
 	}
-	h.metrics = h.initMetrics()
+	bus.metrics = bus.initMetrics()
 
-	// run download method, to make sure the db file exists.
-	// this is sloppy and lazy, will need to refactor at some point.
-	err := h.DownloadExportedDB()
-	if err != nil {
-		h.obs.ReportError(err, "unable to download db")
-	}
+	bus.openDB()
 
-	h.openDB()
-
-	return &h
+	return &bus
 }
 
 // openDB opens a DB connection and creates the schema.

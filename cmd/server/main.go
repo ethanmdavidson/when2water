@@ -51,12 +51,17 @@ func main() {
 			obs.ReportError(err, "database did not shut down gracefully")
 		}
 	}(dbBus)
+	// download initial db
+	err := dbBus.DownloadExportedDB()
+	if err != nil {
+		obs.ReportError(err, "unable to download db")
+	}
 
 	obs.Log.Info().Msg("Starting scheduler")
 	scheduler := gocron.NewScheduler(time.UTC)
 	defer scheduler.Stop()
 	// download is scheduled for 1 hour after the loader's loadDataForTomorrow job
-	_, err := scheduler.Every(1).Day().At("03:22").At("16:11").Do(func() {
+	_, err = scheduler.Every(1).Day().At("03:22").At("16:11").Do(func() {
 		obs.Log.Info().Msg("Starting db sync job")
 		err := dbBus.DownloadExportedDB()
 		if err != nil {
