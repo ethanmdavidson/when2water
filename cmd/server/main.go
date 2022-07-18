@@ -114,7 +114,7 @@ func main() {
 	//block until signal is received, or server crashes
 	select {
 	case sig := <-sigs:
-		obs.Log.Info().Msgf("Received %s, cleaning up and shutting down", sig)
+		obs.Log.Info().Msgf("%s, cleaning up and shutting down", sig)
 		if err := app.Shutdown(); err != nil {
 			obs.ReportError(err, "server did not shut down gracefully")
 		}

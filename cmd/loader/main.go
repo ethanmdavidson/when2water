@@ -142,7 +142,7 @@ func main() {
 
 		sig := <-sigs //block until signal is received
 
-		obs.Log.Info().Msgf("Received %s, cleaning up and shutting down", sig)
+		obs.Log.Info().Msgf("%s, cleaning up and shutting down", sig)
 	}
 }
 
