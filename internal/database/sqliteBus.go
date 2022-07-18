@@ -73,9 +73,30 @@ func NewSQLiteBus(connection string, opts string, baseObserver *observe.Observer
 	}
 	bus.metrics = bus.initMetrics()
 
-	bus.openDB()
-
 	return &bus
+}
+
+// Start tells the SQLiteBus to open its db connections, and
+// panics if it can't connect.
+// This should only be called once, after creating the SQLiteBus.
+// The only reason we don't automatically connect in the constructor
+// is because in some cases (e.g. new server) the database doesn't
+// exist yet, and we need to call DownloadExportedDB before calling
+// Start.
+func (b *SQLiteBus) Start() {
+	b.dbLock.Lock()
+	defer b.dbLock.Unlock()
+	b.obs.Log.Debug().Msg("Opening database")
+	b.openDB()
+}
+
+// Shutdown tells the SQLiteBus to close its connections.
+// The SQLiteBus shouldn't be reused after this method has been called.
+func (b *SQLiteBus) Shutdown() error {
+	b.dbLock.Lock()
+	defer b.dbLock.Unlock()
+	b.obs.Log.Debug().Msg("Closing database")
+	return b.closeDB()
 }
 
 // openDB opens a DB connection and creates the schema.
@@ -463,13 +484,4 @@ func (b *SQLiteBus) DownloadExportedDB() error {
 	// then this function could try to handle errors by swapping the original db back in
 	b.obs.Log.Debug().Msg("Sync completed successfully")
 	return nil
-}
-
-// Shutdown tells the SQLiteBus to close its connections.
-// The SQLiteBus shouldn't be reused after this method has been called.
-func (b *SQLiteBus) Shutdown() error {
-	b.dbLock.Lock()
-	defer b.dbLock.Unlock()
-	b.obs.Log.Debug().Msg("Closing database")
-	return b.closeDB()
 }

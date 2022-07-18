@@ -47,6 +47,7 @@ func main() {
 	defer obs.Shutdown()
 	api := ndfd.NewNDFDApi(baseObserver)
 	dbBus := database.NewSQLiteBus(database.DefaultConnection, "", baseObserver)
+	dbBus.Start()
 
 	obs.Log.Info().Msgf("Starting when2water-loader, version %s", common.VersionString)
 

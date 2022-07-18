@@ -56,6 +56,7 @@ func main() {
 	if err != nil {
 		obs.ReportError(err, "unable to download db")
 	}
+	dbBus.Start()
 
 	obs.Log.Info().Msg("Starting scheduler")
 	scheduler := gocron.NewScheduler(time.UTC)

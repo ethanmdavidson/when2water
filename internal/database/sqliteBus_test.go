@@ -211,6 +211,7 @@ func TestPrecompute(t *testing.T) {
 func setupConnection() (*SQLiteBus, *sqlx.DB) {
 	observer := observe.NewObserver(true, "")
 	dbBus := NewSQLiteBus(":memory:", "", observer)
+	dbBus.Start()
 	return dbBus, dbBus.db
 }
 
