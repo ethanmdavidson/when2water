@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"flag"
 	"os"
 	"os/signal"
@@ -14,7 +15,6 @@ import (
 	"github.com/go-co-op/gocron"
 	"github.com/pkg/errors"
 
-	"git.sr.ht/~ethanmdavidson/when2water/cmd/server/static"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/common"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/database"
 	"git.sr.ht/~ethanmdavidson/when2water/internal/observe"
@@ -24,9 +24,6 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/limiter"
 	_ "github.com/mattn/go-sqlite3"
 )
-
-// use startup time as LastModified time for all static assets
-var lastModified = time.Now().In(time.UTC).Format(time.RFC1123)
 
 func main() {
 	debug := flag.Bool("debug", true, "sets log level to debug")
@@ -124,22 +121,6 @@ func main() {
 
 }
 
-type handler struct {
-	dbBus *database.SQLiteBus
-	obs   *observe.Observer
-	m     *metrics
-	etag  string
-}
-
-func newHandler(dbBus *database.SQLiteBus, obs *observe.Observer, etag string) *handler {
-	return &handler{
-		dbBus: dbBus,
-		obs:   obs,
-		m:     initMetrics(obs.Prom),
-		etag:  etag,
-	}
-}
-
 func (h *handler) createApp() *fiber.App {
 	app := fiber.New(fiber.Config{
 		// prefork is disabled for now since it causes problems with metrics
@@ -154,8 +135,8 @@ func (h *handler) createApp() *fiber.App {
 	})
 	app.Use(limiter.New(limiter.Config{
 		Next: func(c *fiber.Ctx) bool {
-			ip := c.IP()
-			return ip == "127.0.0.1"
+			// allow local connections to skip rate limiting, for easier development/testing
+			return c.IP() == "127.0.0.1"
 		},
 		Max:        60,
 		Expiration: 60 * time.Second,
@@ -176,23 +157,61 @@ func (h *handler) createApp() *fiber.App {
 	return app
 }
 
-func (h *handler) index(path string) (string, fiber.Handler) {
+// I don't really need to template the index since it is completely static, but
+// it's simpler to just use jade for all html.
+//go:generate jade -pkg=main -writer index.pug data.pug
 
+// Style embeds the content of the water.v2.1.1.min.css file.
+// When this changes, make sure to change the url path as well, for cache busting
+//go:embed water.v2.1.1.min.css
+var Style string
+
+// use startup time as LastModified time for all static assets
+// TODO: could we get the build time instead?
+var lastModified = time.Now().In(time.UTC)
+var lastModifiedString = lastModified.Format(time.RFC1123)
+
+// handler is an helper for creating http request handlers.
+type handler struct {
+	dbBus *database.SQLiteBus
+	obs   *observe.Observer
+	m     *metrics
+	etag  string
+}
+
+func newHandler(dbBus *database.SQLiteBus, obs *observe.Observer, etag string) *handler {
+	return &handler{
+		dbBus: dbBus,
+		obs:   obs,
+		m:     initMetrics(obs.Prom),
+		etag:  etag,
+	}
+}
+
+func (h *handler) index(path string) (string, fiber.Handler) {
 	return path, func(c *fiber.Ctx) error {
 		start := time.Now()
 		defer h.m.collect(start, path, c)
+
+		header := &c.Response().Header
+		header.Set(fiber.HeaderContentType, "text/html; charset=utf-8")
+		header.Set(fiber.HeaderLastModified, lastModifiedString)
+		header.Set(fiber.HeaderCacheControl, "max-age=86400")
+		header.Set(fiber.HeaderETag, h.etag)
 
 		reqETag := c.Get(fiber.HeaderIfNoneMatch)
 		if reqETag == h.etag {
 			return c.SendStatus(304)
 		}
+		if reqETag == "" {
+			modSinceString := c.Get(fiber.HeaderIfModifiedSince)
+			modSince, err := time.Parse(time.RFC1123, modSinceString)
+			if err != nil && modSince.After(lastModified) {
+				return c.SendStatus(304)
+			}
+		}
 
-		header := &c.Response().Header
-		header.Set(fiber.HeaderContentType, "text/html; charset=utf-8")
-		header.Set(fiber.HeaderLastModified, lastModified)
-		header.Set(fiber.HeaderCacheControl, "max-age=86400")
-		header.Set(fiber.HeaderETag, h.etag)
-		static.Jade_index(c.Response().BodyWriter())
+		Jade_index(c.Response().BodyWriter())
 		return c.SendStatus(200)
 	}
 }
@@ -202,18 +221,26 @@ func (h *handler) waterCSS(path string) (string, fiber.Handler) {
 		start := time.Now()
 		defer h.m.collect(start, path, c)
 
+		header := &c.Response().Header
+		header.Set(fiber.HeaderContentType, "text/css; charset=utf-8")
+		header.Set(fiber.HeaderLastModified, lastModifiedString)
+		// very long max-age is used because cache-busting happens via url change
+		header.Set(fiber.HeaderCacheControl, "max-age=31536000")
+		header.Set(fiber.HeaderETag, h.etag)
+
 		reqETag := c.Get(fiber.HeaderIfNoneMatch)
 		if reqETag == h.etag {
 			return c.SendStatus(304)
 		}
+		if reqETag == "" {
+			modSinceString := c.Get(fiber.HeaderIfModifiedSince)
+			modSince, err := time.Parse(time.RFC1123, modSinceString)
+			if err != nil && modSince.After(lastModified) {
+				return c.SendStatus(304)
+			}
+		}
 
-		header := &c.Response().Header
-		header.Set(fiber.HeaderContentType, "text/css; charset=utf-8")
-		header.Set(fiber.HeaderLastModified, lastModified)
-		// very long max-age is used because cache-busting happens via url change
-		header.Set(fiber.HeaderCacheControl, "max-age=31536000")
-		header.Set(fiber.HeaderETag, h.etag)
-		return c.Status(200).SendString(static.Style)
+		return c.Status(200).SendString(Style)
 	}
 }
 
@@ -264,14 +291,21 @@ func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 		}
 
 		header := &c.Response().Header
-		header.Set(fiber.HeaderContentType, "application/json; charset=utf-8")
+		header.Set(fiber.HeaderContentType, "text/html; charset=utf-8")
+		// no point in setting last-modified, because responding appropriately to an
+		// if-modified-since request will require a db lookup anyway afaict
 		header.Set(fiber.HeaderCacheControl, "max-age=86400")
-		return c.Status(200).JSON(result)
+
+		precipCM := result.PrecipMicron / 1e4
+		evapCM := result.EvapMicron / 1e4
+		Jade_data(result.LatDeg, result.LonDeg,
+			precipCM, evapCM, (precipCM - evapCM), c.Response().BodyWriter())
+		return c.SendStatus(200)
 	}
 }
 
 func (m *metrics) collect(startTime time.Time, path string, c *fiber.Ctx) {
-	elapsed := float64(time.Since(startTime).Nanoseconds()) / 1000000000
+	elapsed := float64(time.Since(startTime).Nanoseconds()) / 1e9
 	statusCode := strconv.Itoa(c.Response().StatusCode())
 	method := c.Method()
 	m.requestDuration.WithLabelValues(statusCode, method, path).Observe(elapsed)

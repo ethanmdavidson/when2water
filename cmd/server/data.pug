@@ -1,0 +1,10 @@
+:go:func (lat_dd string, lon_dd string, precip_cm int, evap_cm int, net_precip_cm int)
+include header.pug
+body
+	h1 Data for #{lat_dd}°N, #{lon_dd}°E
+	p.
+		This location has received #{precip_cm}cm of precipitation
+		and #{evap_cm}cm of evapotranspiration.
+	p.
+		Net precipitation is #{net_precip_cm}cm.
+include footer.pug
