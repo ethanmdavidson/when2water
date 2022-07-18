@@ -43,11 +43,17 @@ func main() {
 
 	baseObserver := observe.NewObserver(*pretty, dsn)
 	obs := baseObserver.SubObserver("ldr")
-
 	defer obs.Shutdown()
+
 	api := ndfd.NewNDFDApi(baseObserver)
 	dbBus := database.NewSQLiteBus(database.DefaultConnection, "", baseObserver)
 	dbBus.Start()
+	defer func(dbBus *database.SQLiteBus) {
+		err := dbBus.Shutdown()
+		if err != nil {
+			obs.ReportError(err, "database did not shut down gracefully")
+		}
+	}(dbBus)
 
 	obs.Log.Info().Msgf("Starting when2water-loader, version %s", common.VersionString)
 
@@ -73,6 +79,7 @@ func main() {
 	} else {
 		obs.Log.Info().Msg("Starting in daemon mode")
 		scheduler := gocron.NewScheduler(time.UTC)
+		defer scheduler.Stop()
 
 		// loadDataForTomorrow is run twice per day: at 10pm to get the best possible forecast for the
 		// next day, and at 11am to have some data in case 10pm run fails for some reason. Minutes after
@@ -100,14 +107,17 @@ func main() {
 		// prometheus server is run as a scheduled job because it seems simpler to keep all our tasks in one place,
 		// and also the scheduler will automatically restart the server if it crashes (scheduling in SingletonMode
 		// means it will only start a new job if the previous one has stopped)
-		promCtx, promCancel := context.WithCancel(context.Background())
-		var promJob *gocron.Job
 		if *metrics {
-			promJob, err = scheduler.Every(15).Minutes().SingletonMode().Do(observe.PrometheusServer, obs, promCtx, metricsPort)
+			promCtx, promCancel := context.WithCancel(context.Background())
+			promJob, err := scheduler.Every(15).Minutes().SingletonMode().Do(observe.PrometheusServer, obs, promCtx, metricsPort)
 			if err != nil {
 				obs.Sentry.CaptureException(err)
 				obs.Log.Fatal().Err(err).Msg("Error scheduling prometheus server")
 			}
+			defer func() {
+				scheduler.Remove(promJob)
+				promCancel() // prom is cancelled :(
+			}()
 		}
 
 		// schedule healthchecks.io task if URL is set
@@ -133,15 +143,6 @@ func main() {
 		sig := <-sigs //block until signal is received
 
 		obs.Log.Info().Msgf("Received %s, cleaning up and shutting down", sig)
-		// prometheus job is long-running, so it needs special handling to make sure it stops
-		scheduler.Remove(promJob)
-		promCancel() // prom is cancelled :(
-		// wait for all other jobs to stop (if they even happen to be running at all)
-		scheduler.Stop()
-		if err := dbBus.Shutdown(); err != nil {
-			obs.ReportError(err, "Unable to close db")
-		}
-		obs.Log.Info().Msg("Daemon shutdown complete, buh bye now!")
 	}
 }
 

@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"flag"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-co-op/gocron"
@@ -93,22 +95,33 @@ func main() {
 	reqHandler := newHandler(dbBus, obs, common.VersionString[:16])
 	app := reqHandler.createApp()
 
-	defer func(app *fiber.App) {
+	crashed := make(chan error, 1)
+	go func() {
+		if port == "" {
+			port = "3000"
+		}
+		obs.Log.Info().Msgf("starting server on port %s", port)
+		err = app.Listen(":" + port)
+		if err != nil {
+			obs.ReportError(err, "server has crashed")
+		}
+	}()
+
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	obs.Log.Info().Msg("Server startup complete")
+
+	//block until signal is received, or server crashes
+	select {
+	case sig := <-sigs:
+		obs.Log.Info().Msgf("Received %s, cleaning up and shutting down", sig)
 		if err := app.Shutdown(); err != nil {
 			obs.ReportError(err, "server did not shut down gracefully")
 		}
-	}(app)
-
-	if port == "" {
-		port = "3000"
-	}
-	obs.Log.Info().Msgf("starting server on port %s", port)
-	err = app.Listen(":" + port)
-	if err != nil {
-		obs.ReportError(err, "server has crashed")
+	case err := <-crashed:
+		obs.ReportError(err, "Server has crashed")
 	}
 
-	obs.Log.Info().Msg(`Weary traveler / Resting now beside the road / Server has shut down`)
 }
 
 type handler struct {

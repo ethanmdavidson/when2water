@@ -78,7 +78,7 @@ func (o *Observer) SubObserver(packageName string) *Observer {
 
 // Shutdown will gracefully shut down all parts of the Observer
 func (o *Observer) Shutdown() {
-	o.Log.Debug().Msg("Shutting down observer")
+	o.Log.Info().Msg(`Weary traveler / Resting now beside the road / program has shut down`)
 	o.Sentry.Flush(3 * time.Second)
 	// need to sync stderr/stdout to make sure the logs get written
 	os.Stderr.Sync()
