@@ -342,7 +342,7 @@ func (b *SQLiteBus) Housekeeping() error {
 				max(d.collected) as as_of
 			FROM datapoint d
 			LEFT JOIN tracked_location t on t.id = d.location_id
-			WHERE datetime(d.end) > datetime('now', '-7 days')
+			WHERE datetime(d.end) > datetime('now', '-14 days')
 			GROUP BY t.lat_dd, t.lon_dd`)
 	if err != nil {
 		return err
