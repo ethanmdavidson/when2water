@@ -1,10 +1,11 @@
-:go:func (lat_dd string, lon_dd string, precip_cm int, evap_cm int, net_precip_cm int)
+:go:func (lat_dd string, lon_dd string, as_of string, precip_cm string, evap_cm string, net_precip_cm string)
 include header.pug
 body
-	h1 Data for #{lat_dd}°N, #{lon_dd}°E
+	h1 Data for #[data(id='lat') #{lat_dd}]°N, #[data(id='lon') #{lon_dd}]°E
 	p.
-		This location has received #{precip_cm}cm of precipitation
-		and #{evap_cm}cm of evapotranspiration in the past two weeks.
+		As of #[time(id='as_of') #{as_of}], this location has received
+		#[data(id='precip') #{precip_cm}]cm of precipitation
+		and #[data(id='evap') #{evap_cm}]cm of evapotranspiration in the past two weeks.
 	p.
 		Net precipitation is #{net_precip_cm}cm.
 include footer.pug

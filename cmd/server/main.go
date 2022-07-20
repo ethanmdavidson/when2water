@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"flag"
+	"fmt"
 	"os"
 	"os/signal"
 	"strconv"
@@ -296,10 +297,11 @@ func (h *handler) rollingSumsForLatLon(path string) (string, fiber.Handler) {
 		// if-modified-since request will require a db lookup anyway afaict
 		header.Set(fiber.HeaderCacheControl, "max-age=86400")
 
-		precipCM := result.PrecipMicron / 1e4
-		evapCM := result.EvapMicron / 1e4
-		Jade_data(result.LatDeg, result.LonDeg,
-			precipCM, evapCM, (precipCM - evapCM), c.Response().BodyWriter())
+		Jade_data(result.LatDeg, result.LonDeg, result.AsOf,
+			fmt.Sprintf("%.2f", float64(result.PrecipMicron)/1e4),
+			fmt.Sprintf("%.2f", float64(result.EvapMicron)/1e4),
+			fmt.Sprintf("%.2f", float64(result.PrecipMicron-result.EvapMicron)/1e4),
+			c.Response().BodyWriter())
 		return c.SendStatus(200)
 	}
 }
