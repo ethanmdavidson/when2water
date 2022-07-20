@@ -7,12 +7,12 @@ import (
 )
 
 const (
-	data__0 = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><link rel="stylesheet" href="water.v2.1.1.min.css"/><title>when2water</title><meta name="description" content="when2water is a free service that helps you remember when you need to water your plants"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta property="og:title" content="when2water"/><meta property="og:type" content="website"/><meta property="og:url" content="TODO"/><meta property="og:image" content="TODO"/><meta name="theme-color" content="#efefef"/></head></html><body><h1>Data for `
+	data__0 = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><link rel="stylesheet" href="/water.v2.1.1.min.css"/><title>when2water</title><meta name="description" content="when2water is a free service that helps you remember when you need to water your plants"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta property="og:title" content="when2water"/><meta property="og:type" content="website"/><meta property="og:url" content="TODO"/><meta property="og:image" content="TODO"/><meta name="theme-color" content="#efefef"/></head></html><body><h1>Data for `
 	data__1 = `°N, `
 	data__2 = `°E</h1><p>		This location has received `
 	data__3 = `cm of precipitation
 		and `
-	data__4 = `cm of evapotranspiration.</p><p>		Net precipitation is `
+	data__4 = `cm of evapotranspiration in the past two weeks.</p><p>		Net precipitation is `
 	data__5 = `cm.</p></body><footer>Source available at <a href="https://git.sr.ht/~ethanmdavidson/when2water">https://git.sr.ht/~ethanmdavidson/when2water</a></footer>`
 )
 
