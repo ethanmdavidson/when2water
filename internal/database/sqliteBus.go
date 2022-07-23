@@ -82,7 +82,8 @@ func NewSQLiteBus(connection string, opts string, baseObserver *observe.Observer
 // The only reason we don't automatically connect in the constructor
 // is because in some cases (e.g. new server) the database doesn't
 // exist yet, and we need to call DownloadExportedDB before calling
-// Start.
+// Start. Probably cleaner to separate download and swap into
+// separate functions but it works for now.
 func (b *SQLiteBus) Start() {
 	b.dbLock.Lock()
 	defer b.dbLock.Unlock()

@@ -139,6 +139,16 @@ func (h *handler) createApp() *fiber.App {
 			// allow local connections to skip rate limiting, for easier development/testing
 			return c.IP() == "127.0.0.1"
 		},
+		KeyGenerator: func(c *fiber.Ctx) string {
+			// check for fly.io forwarding headers. I'm using this instead of x-forwarded-for
+			// just so I don't have to worry about parsing anything. obviously, it will have
+			// to be changed if server is hosted elsewhere.
+			forwarded := c.Get("fly-client-ip")
+			if forwarded != "" {
+				return forwarded
+			}
+			return c.IP()
+		},
 		Max:        60,
 		Expiration: 60 * time.Second,
 	}))
