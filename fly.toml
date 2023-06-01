@@ -1,53 +1,52 @@
-app = "when2water-server"
+# fly.toml app configuration file generated for when2water-server on 2023-06-01T19:27:46-04:00
+#
+# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
+#
 
+app = "when2water-server"
+primary_region = "yyz"
 kill_signal = "SIGINT"
-kill_timeout = 30
-processes = []
+kill_timeout = "30s"
+
+[experimental]
+  auto_rollback = true
 
 [build]
   builder = "paketobuildpacks/builder:base"
   buildpacks = ["gcr.io/paketo-buildpacks/go"]
-[build.args]
-  BP_GO_BUILD_LDFLAGS = "-s -w"
-  BP_GO_BUILD_FLAGS = "-trimpath --tags='sqlite_foreign_keys,sqlite_omit_load_extension'"
-  BP_GO_TARGETS = "./cmd/server"
+  [build.args]
+    BP_GO_BUILD_FLAGS = "-trimpath --tags='sqlite_foreign_keys,sqlite_omit_load_extension'"
+    BP_GO_BUILD_LDFLAGS = "-s -w"
+    BP_GO_TARGETS = "./cmd/server"
 
 [env]
-  W2W_PORT = "3000"
-  W2W_METRICS_PORT = "4444"
   GOGC = "200"
-
-[experimental]
-  allowed_public_ports = []
-  auto_rollback = true
+  W2W_METRICS_PORT = "4444"
+  W2W_PORT = "3000"
 
 [[services]]
-  http_checks = []
+  protocol = "tcp"
   internal_port = 3000
   processes = ["app"]
-  protocol = "tcp"
-  script_checks = []
 
+  [[services.ports]]
+    port = 80
+    handlers = ["http"]
+
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]
   [services.concurrency]
+    type = "connections"
     hard_limit = 500
     soft_limit = 400
-    type = "connections"
-
-  [[services.ports]]
-    force_https = false
-    handlers = ["http"]
-    port = 80
-
-  [[services.ports]]
-    handlers = ["tls", "http"]
-    port = 443
 
   [[services.tcp_checks]]
-    grace_period = "1s"
     interval = "15s"
-    restart_limit = 0
     timeout = "2s"
+    grace_period = "1s"
+    restart_limit = 0
 
 [metrics]
-    port = 4444
-    path = "/metrics"
+  port = 4444
+  path = "/metrics"
