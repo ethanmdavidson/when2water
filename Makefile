@@ -45,6 +45,7 @@ prep: phony
 	sudo apt install sqlite3 # sqlite cli, for working with the db
 	go install go.k6.io/k6@latest # for load testing
 
+# Installs the loader on this machine
 install: build phony
 	sudo systemctl stop when2water-loader.service
 	sudo mkdir -p /var/local/when2water/
@@ -57,11 +58,17 @@ install: build phony
 	sudo systemctl start when2water-loader.service
 	# use `systemctl edit when2water-loader.service` to set environment variables (e.g. sentry DSN)
 
+# Uninstalls the load from this machine
 uninstall: phony
 	sudo rm /usr/local/bin/loader
 	sudo rm /etc/systemd/system/when2water-loader.service
 	# Data in /var/local/when2water/ not automatically deleted.
 	# Remove that folder manually for a full uninstall.
+
+# Deploys the server to fly
+deploy: phony
+	# I'm not sure this is correct, it doesn't seem to be working
+	fly deploy
 
 upgrade: phony
 	go get -u ./...
