@@ -64,7 +64,7 @@ uninstall: phony
 	# Remove that folder manually for a full uninstall.
 
 upgrade: phony
-	go get -u
+	go get -u ./...
 	go mod tidy
 
 # instead of listing every target in .PHONY, we create one
