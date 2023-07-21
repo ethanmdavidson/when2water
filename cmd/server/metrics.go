@@ -1,6 +1,5 @@
 /* Much of this code is copied from https://github.com/ansrivas/fiberprometheus */
 
-//
 // Copyright (c) 2021-present Ankur Srivastava and Contributors
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy

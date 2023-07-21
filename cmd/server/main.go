@@ -174,6 +174,7 @@ func (h *handler) createApp() *fiber.App {
 
 // Style embeds the content of the water.v2.1.1.min.css file.
 // When this changes, make sure to change the url path as well, for cache busting
+//
 //go:embed water.v2.1.1.min.css
 var Style string
 

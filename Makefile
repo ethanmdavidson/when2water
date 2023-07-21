@@ -63,6 +63,10 @@ uninstall: phony
 	# Data in /var/local/when2water/ not automatically deleted.
 	# Remove that folder manually for a full uninstall.
 
+upgrade: phony
+	go get -u
+	go mod tidy
+
 # instead of listing every target in .PHONY, we create one
 # 'phony' target which all the other targets depend on.
 # This saves me from having to remember to add each new target

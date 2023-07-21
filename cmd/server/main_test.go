@@ -51,7 +51,9 @@ func TestIndexCached(t *testing.T) {
 	}
 }
 
-/* These benchmarks aren't very useful, since it has to go through
+/*
+	These benchmarks aren't very useful, since it has to go through
+
 the whole code in app.Test() which starts the server, constructs
 the context, etc. Also, rate limiter keeps getting in the way.
 A better way to do it would be to create the

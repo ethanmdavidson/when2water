@@ -32,7 +32,7 @@ type TrackedLocation struct {
 }
 
 // LocationEquals returns true if the given lat lon strings refer to the
-//same location, to the extent that we care about (i.e. two decimal places)
+// same location, to the extent that we care about (i.e. two decimal places)
 func (t TrackedLocation) LocationEquals(lat string, lon string) bool {
 	latNormal, err := NormalizeLat(lat)
 	if err != nil {
