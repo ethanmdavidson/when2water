@@ -9,7 +9,7 @@ require (
 	github.com/gofiber/fiber/v2 v2.48.0
 	github.com/google/gofuzz v1.2.0
 	github.com/jmoiron/sqlx v1.3.5
-	github.com/mattn/go-sqlite3 v1.14.17
+	github.com/mattn/go-sqlite3 v1.14.37
 	github.com/pkg/errors v0.9.1
 	github.com/prometheus/client_golang v1.16.0
 	github.com/rclone/rclone v1.63.1
